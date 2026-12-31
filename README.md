@@ -16,6 +16,8 @@ gcmem export-images [-f] [-o] CARD SLOT [DIR]    Export a save's banner and icon
 gcmem export-images [-f] [-o] GCIFILE [DIR]      The same, from a GCI file
 gcmem export-images --all [-f] [-o] CARD [DIR]   The same, for every save on a card
 gcmem insert [-s N] [-o] CARD GCIFILE            Import a GCI file
+gcmem cp [-s N] [-o] FROM SLOT TO                Copy a save to another card
+gcmem cp --all [-o] FROM TO                      Copy every save to another card
 gcmem rm CARD SLOT                               Delete a save
 gcmem mv CARD FROM TO                            Move a save to another slot (swaps if TO is occupied)
 gcmem defrag CARD                                Pack saves together, cosmetic only (keeps CARD.bak)
@@ -67,18 +69,32 @@ GIF can't hold everything that an icon can: partly transparent pixels become opa
 transparent, and each frame can have at most 255 colors. Add `--frames` to also get each frame
 exactly, as `NAME-icon-1.png` and so on. The banner and still icons are always exact.
 
+### Copying between cards
+
+`gcmem cp` copies saves straight from one card to another, of any size. `FROM` is never changed.
+For example, to move everything to a bigger card:
+
+```sh
+gcmem format --size 1019 big.raw
+gcmem cp --all small.raw big.raw
+```
+
+With `--all`, saves that are already on `TO` with the same contents are left alone, so it can
+be repeated. You are asked about each save that differs; answer no to keep the one on `TO`. If
+the saves don't all fit, nothing is copied.
+
 ## Good to know
 
-- **Edits happen in place.** `insert`, `rm`, `mv` and `defrag` change the card file.
+- **Edits happen in place.** `insert`, `cp`, `rm`, `mv` and `defrag` change the card file.
   Only `defrag` makes a backup, so keep your own copies of cards you care about.
 - **Slots** are the card's 127 directory entries, numbered 0–126.
 - **A card holds only one copy of a save.** Two saves are the same if their game code,
-  maker code and file name match, whatever their contents. `insert` asks before it replaces
-  a save. In scripts use `-o`, because an unanswered question counts as "no".
+  maker code and file name match, whatever their contents. `insert` and `cp` ask before
+  they replace a save. In scripts use `-o`, because an unanswered question counts as "no".
 - **A round trip preserves a save**, including its copy counter, which Dolphin increases on
   import. Only the first block number in the header changes, since it depends on the card.
 - **Card-locked saves:** F-Zero GX and Phantasy Star Online tie a save to one memory card.
-  `insert` re-signs those saves for the new card, as Dolphin does.
+  `insert` and `cp` re-sign those saves for the new card, as Dolphin does.
 - **Damaged cards** can be listed, inspected and extracted from as far as possible, but not
   modified. The exception is a card with one bad copy of its directory or block allocation
   table: the other copy is used, as on the console.

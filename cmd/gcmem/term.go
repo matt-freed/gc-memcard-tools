@@ -36,23 +36,37 @@ func warnf(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "Warning: "+format+"\n", a...)
 }
 
-// confirm asks a yes/no question on stderr; the default is no. It returns
-// false if ctx is cancelled (Ctrl-C) while waiting for an answer.
-func confirm(ctx context.Context, question string) bool {
+// stdin is shared by all questions, so that piped answers aren't lost between
+// them.
+var stdin = bufio.NewReader(os.Stdin)
+
+// ask asks a yes/no question on stderr; an empty line means no. It returns
+// errCancelled if there is no answer, or on Ctrl-C.
+func ask(ctx context.Context, question string) (bool, error) {
 	flushStdout()
 	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
 	answer := make(chan string, 1)
 	go func() {
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		line, _ := stdin.ReadString('\n')
 		answer <- line
 	}()
 	select {
 	case line := <-answer:
-		return strings.HasPrefix(line, "y") || strings.HasPrefix(line, "Y")
+		if line == "" { // end of input
+			fmt.Fprintln(os.Stderr)
+			return false, errCancelled
+		}
+		return strings.HasPrefix(line, "y") || strings.HasPrefix(line, "Y"), nil
 	case <-ctx.Done():
 		fmt.Fprintln(os.Stderr)
-		return false
+		return false, errCancelled
 	}
+}
+
+// confirm is ask, with no answer taken as no.
+func confirm(ctx context.Context, question string) bool {
+	yes, err := ask(ctx, question)
+	return yes && err == nil
 }
 
 func parseSlot(s string) (int, error) {

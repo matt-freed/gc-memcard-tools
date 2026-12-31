@@ -47,8 +47,11 @@ func (e *Entry) Filename(shiftJIS bool) string { return decodeText(e.rawFilename
 // SameSave reports whether two entries identify the same save. A card can
 // hold only one of them.
 func (e *Entry) SameSave(o *Entry) bool {
-	return bytes.Equal(e[:6], o[:6]) && bytes.Equal(e.rawFilename(), o.rawFilename())
+	return e.Identity() == o.Identity()
 }
+
+// Identity returns a key that is equal for entries that identify the same save.
+func (e *Entry) Identity() string { return string(e[:6]) + string(e.rawFilename()) }
 
 // normalize zeroes whatever follows the end of the file name, which the
 // console would otherwise treat as part of it.
@@ -127,6 +130,17 @@ func ParseGCI(b []byte) (*GCI, error) {
 
 // Bytes returns the GCI as a file.
 func (g *GCI) Bytes() []byte { return append(g.Entry[:len(g.Entry):len(g.Entry)], g.Data...) }
+
+// Equal reports whether two GCIs hold the same save with the same contents. It
+// ignores what depends on the card that a save is on.
+func (g *GCI) Equal(o *GCI) bool {
+	a, b := g.Entry, o.Entry
+	for _, e := range []*Entry{&a, &b} {
+		e.normalize()
+		put16(e[:], entryFirstBlock, 0)
+	}
+	return a == b && bytes.Equal(g.Data, o.Data)
+}
 
 // ShiftJIS guesses whether the save's text is Shift JIS. GCI files don't say,
 // but Japanese games have codes ending in J.

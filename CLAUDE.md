@@ -32,7 +32,7 @@ gofmt -l .                              # should print nothing
   copies, `Check`), `edit.go` (insert, delete, move, defrag), `entry.go` (directory entries,
   GCI files, text), `locked.go` (card-locked saves), `sections.go` (decoded view for `inspect`),
   `images.go` (banner and icon decoding, GIF output).
-- `cmd/gcmem`: cobra commands. `commands.go`, `inspect.go`, `images.go`, `term.go`, `main.go`.
+- `cmd/gcmem`: cobra commands. `commands.go`, `copy.go`, `inspect.go`, `images.go`, `term.go`, `main.go`.
 
 ## Behaviour to preserve
 

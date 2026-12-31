@@ -415,40 +415,16 @@ func newInsertCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if r := c.Check(); len(r.Errors) > 0 {
-				return fmt.Errorf("could not import '%s': %w", a[1], &gcmem.DamagedError{Problems: r.Errors})
+			if err := checkWritable(c); err != nil {
+				return fmt.Errorf("could not import '%s': %w", a[1], err)
 			}
 			g, err := loadGCI(a[1])
 			if err != nil {
 				return err
 			}
-
-			have := c.Find(&g.Entry)
-			if slot < 0 {
-				slot = have
-			} else if have >= 0 && have != slot {
-				return fmt.Errorf("could not import '%s': %w (use 'gcmem mv' to move it)", a[1], &gcmem.DuplicateError{Slot: have})
-			}
-			verb := "Imported"
-			if slot >= 0 {
-				if old, err := c.Save(slot); err == nil {
-					name := old.Entry.Filename(c.ShiftJIS())
-					question := fmt.Sprintf("Slot %d holds a different save, '%s' (%s). Replace it?", slot, name, old.Entry.GameCode())
-					if have == slot {
-						question = fmt.Sprintf("Slot %d already holds '%s', modified %s. Replace it with the one modified %s?", slot, name,
-							old.Entry.Modified().Format(time.DateTime), g.Entry.Modified().Format(time.DateTime))
-					}
-					if !overwrite && !confirm(cmd.Context(), question) {
-						return errors.New("cancelled")
-					}
-					verb = fmt.Sprintf("Replaced '%s' with", name)
-				}
-			}
-
-			used, resigned, err := c.Insert(g, slot)
-			if errors.Is(err, gcmem.ErrNoSpace) {
-				free, _ := c.FreeBlocks()
-				err = fmt.Errorf("%w (the save needs %d; the card has %d)", err, g.Entry.BlockCount(), free)
+			used, replaced, resigned, err := putSave(cmd.Context(), c, g, slot, overwrite)
+			if errors.Is(err, errCancelled) {
+				return err
 			}
 			if err != nil {
 				return fmt.Errorf("could not import '%s': %w", a[1], err)
@@ -456,9 +432,13 @@ func newInsertCmd() *cobra.Command {
 			if err := saveCard(c, a[0]); err != nil {
 				return err
 			}
+			verb := "Imported"
+			if replaced != "" {
+				verb = fmt.Sprintf("Replaced '%s' with", replaced)
+			}
 			fmt.Fprintf(stdout, "%s '%s' in slot %d (%s)\n", verb, g.Entry.Filename(c.ShiftJIS()), used, plural(g.Entry.BlockCount(), "block"))
 			if resigned {
-				fmt.Fprintln(stdout, "This game locks saves to a memory card, so the save was re-signed for this one.")
+				fmt.Fprintln(stdout, resignedNote)
 			}
 			return nil
 		},

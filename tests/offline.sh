@@ -154,11 +154,57 @@ expect_rc 2 "$GCMEM" export-images pics.gci 1 img
 expect_rc 1 "$GCMEM" export-images --all pics.gci
 pass export-images
 
+# cp: src holds alpha, beta and pics; dst is larger and has its own beta.
+"$GCMEM" format --size 59 src.raw >/dev/null
+"$GCMEM" format --size 123 dst.raw >/dev/null
+for g in alpha beta pics; do "$GCMEM" insert src.raw $g.gci >/dev/null; done
+cp src.raw src.orig
+"$GCMEM" cp src.raw 2 dst.raw | grep -q "Copied 'pics' to slot 0 (2 blocks)$" || fail "cp"
+"$GCMEM" cp src.raw 2 dst.raw | grep -q "already in slot 0" || fail "cp: identical save not recognized"
+"$GCMEM" cp -s 9 src.raw 0 dst.raw >/dev/null
+"$GCMEM" extract src.raw 0 a.gci >/dev/null
+"$GCMEM" extract dst.raw 9 b.gci >/dev/null
+tail -c +65 a.gci > got.bin; tail -c +65 b.gci > want.bin
+same_file got.bin want.bin || fail "cp: data differs"
+expect_rc 1 "$GCMEM" cp -s 5 src.raw 0 dst.raw
+grep -q "already has this save, in slot 9" err.txt || fail "cp: duplicate not refused"
+expect_rc 1 "$GCMEM" cp src.raw 7 dst.raw
+expect_rc 1 "$GCMEM" cp src.raw 0 src.raw
+expect_rc 2 "$GCMEM" cp src.raw 0
+expect_rc 2 "$GCMEM" cp --all -s 1 src.raw dst.raw
+pass cp
+
+# Change beta and alpha, so that both differ from the ones on dst.
+{ head -c 9000 beta.gci; printf X; tail -c +9002 beta.gci; } > beta2.gci
+{ head -c 9000 alpha.gci; printf X; tail -c +9002 alpha.gci; } > alpha2.gci
+"$GCMEM" insert -o dst.raw beta2.gci >/dev/null
+"$GCMEM" insert -o dst.raw alpha2.gci >/dev/null
+cp dst.raw before.raw
+expect_rc 1 "$GCMEM" cp --all src.raw dst.raw          # no answer: nothing changes
+same_file dst.raw before.raw || fail "cp --all: changed the card without an answer"
+printf 'n\ny\n' | "$GCMEM" cp --all src.raw dst.raw > out.txt 2>/dev/null || fail "cp --all failed"
+grep -q "^Copied 1 save to 'dst.raw'; 1 already there with the same contents; 1 not replaced$" out.txt || fail "cp --all: summary"
+grep -q "Copied 'beta' to slot 1 (2 blocks), replacing 'beta'" out.txt || fail "cp --all: beta not replaced"
+"$GCMEM" cp --all -o src.raw dst.raw | grep -q "^Copied 1 save" || fail "cp --all -o"
+"$GCMEM" cp --all src.raw dst.raw | grep -q "^Copied 0 saves.*; 3 already there" || fail "cp --all: not repeatable"
+"$GCMEM" inspect raw dst.raw | grep "^Health: OK$" >/dev/null || fail "cp: card damaged"
+same_file src.raw src.orig || fail "cp: changed the source card"
+
+# Saves that don't all fit: 28 fill 56 of 59 blocks, so only one more has room.
+"$GCMEM" format --size 59 full.raw >/dev/null
+for i in $(seq 28); do make_gci fill.gci "f$i"; "$GCMEM" insert full.raw fill.gci >/dev/null; done
+cp full.raw before.raw
+expect_rc 1 "$GCMEM" cp --all src.raw full.raw
+grep -q "nothing copied: not enough free blocks on 'full.raw' (the saves need 6; the card has 3)" err.txt || fail "cp --all: no space"
+same_file full.raw before.raw || fail "cp --all: partly copied"
+pass "cp --all"
+
 # A damaged card can be read but not modified.
 printf '\x00' | dd of=card.raw bs=1 seek=100 conv=notrunc 2>/dev/null
 "$GCMEM" extract -o card.raw 0 >/dev/null 2>&1 || fail "damaged card: extract failed"
 expect_rc 1 "$GCMEM" rm card.raw 0
 grep -q "header's checksums are wrong" err.txt || fail "damaged card: no reason given"
+expect_rc 1 "$GCMEM" cp src.raw 0 card.raw
 expect_rc 1 "$GCMEM" inspect raw card.raw
 grep -q "^Health: damaged" out.txt || fail "damaged card: inspect says it is healthy"
 expect_rc 1 "$GCMEM" ls alpha.gci

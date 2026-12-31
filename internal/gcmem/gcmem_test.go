@@ -536,6 +536,24 @@ func TestOffsetFields(t *testing.T) {
 	}
 }
 
+func TestEqual(t *testing.T) {
+	a, b := testGCI("a\x00junk", 2), testGCI("a\x00other", 2)
+	b.Data = bytes.Clone(a.Data)
+	put16(b.Entry[:], entryFirstBlock, 99)
+	if !a.Equal(b) {
+		t.Error("the first block and bytes after the name should be ignored")
+	}
+	b.Entry[entryCopies]++
+	if a.Equal(b) {
+		t.Error("different copy counters")
+	}
+	b.Entry[entryCopies]--
+	b.Data[BlockSize]++
+	if a.Equal(b) {
+		t.Error("different data")
+	}
+}
+
 func TestLockedSaves(t *testing.T) {
 	check := []byte("123456789")
 	if got := crc16(check); got != 0x906E { // the standard check value of CRC-16/X-25

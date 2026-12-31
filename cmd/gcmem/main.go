@@ -75,6 +75,7 @@ func newRootCmd() *cobra.Command {
 		newExtractCmd(),
 		newExportImagesCmd(),
 		newInsertCmd(),
+		newCpCmd(),
 		newRmCmd(),
 		newMvCmd(),
 		newDefragCmd(),
