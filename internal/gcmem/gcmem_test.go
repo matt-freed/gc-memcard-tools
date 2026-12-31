@@ -473,6 +473,69 @@ func TestIdentityAndNames(t *testing.T) {
 	}
 }
 
+func TestOffsetFields(t *testing.T) {
+	g := testGCI("a", 2)
+	copy(g.Data[0x20:], "A title\x00")
+	clear(g.Data[0x28:0x60])
+	copy(g.Data[0x40:], "Some \x1b detail")
+	g.Entry[7] = 1                    // CI8 banner: 3584 bytes
+	put16(g.Entry[:], 0x30, 0b111001) // frames: shared CI8, RGB5A3, own-palette CI8
+	put16(g.Entry[:], 0x32, 0b111111)
+	put32(g.Entry[:], entryImage, 0x60)
+	put32(g.Entry[:], entryComments, 0x20)
+
+	value := func(fs []Field, name string) string {
+		for _, f := range fs {
+			if f.Name == name {
+				return f.Value
+			}
+		}
+		t.Fatalf("no field %q", name)
+		return ""
+	}
+	const (
+		text   = `0x20 in the save data: "A title", "Some . detail"`
+		images = "0x60 in the save data: banner and 3 icon frames (8704 bytes)"
+	)
+	fs := GCIFields(g.Bytes(), false)
+	if got := value(fs, "comments offset"); got != text {
+		t.Errorf("comments: %s", got)
+	}
+	if got := value(fs, "image offset"); got != images {
+		t.Errorf("images: %s", got)
+	}
+
+	// The same on a card, but only in the directory that is in use.
+	c := newCard(t, 59)
+	insert(t, c, g, -1)
+	if err := c.Move(0, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range c.Sections() {
+		if s.Kind != SectionDir {
+			continue
+		}
+		want := text
+		if s.Old {
+			want = "0x20 in the save data"
+		}
+		for _, f := range s.Fields {
+			if len(f.Fields) > 0 {
+				if got := value(f.Fields, "comments offset"); got != want {
+					t.Errorf("%s: %s", s.Label, got)
+				}
+			}
+		}
+	}
+
+	for _, off := range []uint32{2*BlockSize - 63, 0xFFFFFFFE} {
+		put32(g.Entry[:], entryComments, off)
+		if got := value(GCIFields(g.Bytes(), false), "comments offset"); !strings.Contains(got, "bad") {
+			t.Errorf("offset %#x: %s", off, got)
+		}
+	}
+}
+
 func TestLockedSaves(t *testing.T) {
 	check := []byte("123456789")
 	if got := crc16(check); got != 0x906E { // the standard check value of CRC-16/X-25

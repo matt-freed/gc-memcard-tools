@@ -164,7 +164,7 @@ func (c *Card) SaveSections(slot int) ([]Section, error) {
 	off := (1+c.ActiveDir())*BlockSize + slot*EntrySize
 	name := s.Entry.Filename(c.ShiftJIS())
 	out := []Section{{SectionDir, fmt.Sprintf("Directory entry %d: '%s'", slot, name), off,
-		c.Data[off : off+EntrySize], entryFields(c.Data, off, false, c.ShiftJIS()), false}}
+		c.Data[off : off+EntrySize], entryFields(c.Data, off, c.dataOf(s), false, c.ShiftJIS()), false}}
 	if s.Err != nil {
 		return out, nil
 	}
@@ -239,12 +239,20 @@ func (c *Card) headerFields() []Field {
 func (c *Card) dirFields(i int) []Field {
 	base := (1 + i) * BlockSize
 	d := c.Data
+	// Only the directory in use is sure to match the data on the card.
+	data := map[int][]byte{}
+	if i == c.ActiveDir() {
+		saves, _ := c.Saves()
+		for _, s := range saves {
+			data[s.Slot] = c.dataOf(s)
+		}
+	}
 	var out []Field
 	for slot := 0; slot < NumSlots; {
 		off := base + slot*EntrySize
 		if e := Entry(d[off:]); !e.Empty() {
 			out = append(out, field(d, off, EntrySize, fmt.Sprintf("slot %d", slot), "'"+e.Filename(c.ShiftJIS())+"'",
-				entryFields(d, off, false, c.ShiftJIS())...))
+				entryFields(d, off, data[slot], false, c.ShiftJIS())...))
 			slot++
 			continue
 		}
@@ -332,9 +340,20 @@ func (c *Card) mapFields(base, first, last int) []Field {
 }
 
 // GCIFields decodes a GCI file's header.
-func GCIFields(b []byte, shiftJIS bool) []Field { return entryFields(b, 0, true, shiftJIS) }
+func GCIFields(b []byte, shiftJIS bool) []Field {
+	return entryFields(b, 0, b[EntrySize:], true, shiftJIS)
+}
 
-func entryFields(d []byte, off int, gci, shiftJIS bool) []Field {
+// dataOf returns a save's data, or nil if it can't be read.
+func (c *Card) dataOf(s Save) []byte {
+	data, _ := c.SaveData(s)
+	return data
+}
+
+// entryFields decodes the directory entry at offset off of d. data is the
+// save's data, used to show what the entry's offsets point to, or nil if it is
+// not known.
+func entryFields(d []byte, off int, data []byte, gci, shiftJIS bool) []Field {
 	e := Entry(d[off:])
 	flags := []string{"no banner", "CI8 banner", "RGB5A3 banner", "no banner"}[e[7]&3]
 	if e[7]&4 != 0 {
@@ -342,12 +361,24 @@ func entryFields(d []byte, off int, gci, shiftJIS bool) []Field {
 	} else {
 		flags += ", icon loops"
 	}
-	offset := func(at int) string {
-		if v := be32(e[:], at); v != 0xFFFFFFFF {
-			return fmt.Sprintf("0x%x in the save data", v)
+	// offset describes an offset into the save data, where size bytes hold
+	// what.
+	offset := func(at, size int, what string) string {
+		v := be32(e[:], at)
+		if v == 0xFFFFFFFF {
+			return "none"
 		}
-		return "none"
+		s := fmt.Sprintf("0x%x in the save data", v)
+		switch {
+		case data == nil:
+			return s
+		case int64(v)+int64(size) > int64(len(data)):
+			return s + ": bad, runs past the end of the data"
+		}
+		return s + ": " + what
 	}
+	title, detail := e.Comments(data, shiftJIS)
+	imageSize, images := e.images()
 	first := fmt.Sprintf("block %d", e.FirstBlock())
 	if gci {
 		first += " (on the card it came from; ignored)"
@@ -359,7 +390,7 @@ func entryFields(d []byte, off int, gci, shiftJIS bool) []Field {
 		field(d, off+7, 1, "banner flags", flags),
 		field(d, off+entryFilename, 32, "file name", e.Filename(shiftJIS)),
 		field(d, off+entryModified, 4, "modified", e.Modified().Format(time24)),
-		field(d, off+entryImage, 4, "image offset", offset(entryImage)),
+		field(d, off+entryImage, 4, "image offset", offset(entryImage, imageSize, images)),
 		field(d, off+0x30, 2, "icon formats", iconValues(be16(e[:], 0x30), []string{"-", "CI8 shared", "RGB5A3", "CI8"})),
 		field(d, off+0x32, 2, "icon speeds", iconValues(be16(e[:], 0x32), []string{"-", "4", "8", "12"})),
 		field(d, off+entryPerms, 1, "permissions", e.Permissions()),
@@ -367,7 +398,7 @@ func entryFields(d []byte, off int, gci, shiftJIS bool) []Field {
 		field(d, off+entryFirstBlock, 2, "first block", first),
 		field(d, off+entryBlockCount, 2, "block count", fmt.Sprint(e.BlockCount())),
 		field(d, off+0x3A, 2, "unused", unusedValue(e[0x3A:0x3C])),
-		field(d, off+entryComments, 4, "comments offset", offset(entryComments)),
+		field(d, off+entryComments, 4, "comments offset", offset(entryComments, 64, fmt.Sprintf("\"%s\", \"%s\"", title, detail))),
 	}
 }
 

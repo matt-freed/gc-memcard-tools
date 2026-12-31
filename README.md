@@ -36,8 +36,17 @@ gcmem inspect raw card.raw
 
 - `gcmem inspect raw CARD` shows whether the card is healthy and what each part of it holds.
   It exits with status 1 if the card is damaged.
-- Add a section (`header`, `dir`, `bat` or `data`) to decode its fields, or `-s N` for
-  everything that belongs to the save in slot N.
+- Add a `SECTION` to see just that part, with its fields decoded:
+
+  | Section | Blocks | What it shows |
+  |---|---|---|
+  | `header` | 0 | The card's serial number, size and text encoding |
+  | `dir` | 1–2 | The directory: each save's game, name, date, size and first block |
+  | `bat` | 3–4 | The block allocation table: which blocks are free, and how the rest are linked |
+  | `data` | 5 and up | Which blocks belong to which save (add `-x` for their contents) |
+
+- `-s N` shows everything that belongs to the save in slot N. It can be combined with `dir`,
+  `bat` or `data`, for example `gcmem inspect raw -s 0 card.raw dir`.
 - `-x` adds the bytes. In hex dumps, `*` stands for rows that repeat the one above.
 - The card keeps two copies of the directory and block allocation table. The older one is
   only summarized, unless you add `--all-copies`.
