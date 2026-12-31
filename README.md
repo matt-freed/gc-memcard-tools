@@ -16,6 +16,7 @@ gcmem export-images [-f] [-o] CARD SLOT [DIR]    Export a save's banner and icon
 gcmem export-images [-f] [-o] GCIFILE [DIR]      The same, from a GCI file
 gcmem export-images --all [-f] [-o] CARD [DIR]   The same, for every save on a card
 gcmem insert [-s N] [-o] CARD GCIFILE            Import a GCI file
+gcmem insert [-o] CARD GCIFILE...                Import several GCI files
 gcmem cp [-s N] [-o] FROM SLOT TO                Copy a save to another card
 gcmem cp --all [-o] FROM TO                      Copy every save to another card
 gcmem rm CARD SLOT                               Delete a save
@@ -68,6 +69,25 @@ GCI file:
 GIF can't hold everything that an icon can: partly transparent pixels become opaque or
 transparent, and each frame can have at most 255 colors. Add `--frames` to also get each frame
 exactly, as `NAME-icon-1.png` and so on. The banner and still icons are always exact.
+
+### Importing saves
+
+`gcmem insert` takes one or more GCI files, named one by one, with a wildcard, or both:
+
+```sh
+gcmem insert card.raw zelda.gci                       # one file
+gcmem insert -s 5 card.raw zelda.gci                  # one file, into slot 5
+gcmem insert card.raw zelda.gci sunshine.gci          # several files
+gcmem insert card.raw saves/*.gci                     # every GCI file in a folder
+gcmem insert card.raw saves/*GMSE*.gci zelda.gci      # a mix
+```
+
+- Wildcards work on Windows too. A folder on its own (`saves/`) is not accepted, and
+  `saves/*.gci` doesn't look in subfolders.
+- Saves go to the first empty slots, in the order given. `-s` works with one file only.
+- A save that the card already has with the same contents is left alone. You are asked about
+  each one that differs, unless you add `-o` to replace them all.
+- With several files, if any can't be read, or the saves don't all fit, nothing is imported.
 
 ### Copying between cards
 

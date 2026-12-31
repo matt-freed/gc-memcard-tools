@@ -53,15 +53,21 @@ grep -q "^   4  GTSE       2  beta       Test Game$" ls.txt || fail "ls: beta mi
 "$GCMEM" ls -v card.raw | grep -q "Description:  Save beta" || fail "ls -v: no description"
 pass "insert, ls"
 
+# alpha2 and beta2 are the same saves with one byte of data changed.
+for g in alpha beta; do
+	{ head -c 9000 $g.gci; printf X; tail -c +9002 $g.gci; } > ${g}2.gci
+done
+
 # Replacing asks first; no answer means no.
 cp card.raw before.raw
-expect_rc 1 "$GCMEM" insert card.raw alpha.gci
+"$GCMEM" insert card.raw alpha.gci | grep -q "already in slot 0" || fail "insert: identical save not recognized"
+expect_rc 1 "$GCMEM" insert card.raw alpha2.gci
 grep -q "Slot 0 already holds 'alpha'" err.txt || fail "insert: no question"
 expect_rc 1 "$GCMEM" insert -s 9 card.raw alpha.gci
 grep -q "already has this save, in slot 0" err.txt || fail "insert: duplicate not refused"
 expect_rc 1 "$GCMEM" insert -s 9 -o card.raw alpha.gci
 same_file card.raw before.raw || fail "insert: refused, but the card changed"
-echo y | "$GCMEM" insert card.raw alpha.gci >/dev/null 2>&1 || fail "insert: yes not accepted"
+echo y | "$GCMEM" insert card.raw alpha2.gci >/dev/null 2>&1 || fail "insert: yes not accepted"
 "$GCMEM" insert -o card.raw alpha.gci >/dev/null || fail "insert -o failed"
 pass "insert, replacing"
 
@@ -174,9 +180,7 @@ expect_rc 2 "$GCMEM" cp src.raw 0
 expect_rc 2 "$GCMEM" cp --all -s 1 src.raw dst.raw
 pass cp
 
-# Change beta and alpha, so that both differ from the ones on dst.
-{ head -c 9000 beta.gci; printf X; tail -c +9002 beta.gci; } > beta2.gci
-{ head -c 9000 alpha.gci; printf X; tail -c +9002 alpha.gci; } > alpha2.gci
+# Make beta and alpha differ from the ones on src.
 "$GCMEM" insert -o dst.raw beta2.gci >/dev/null
 "$GCMEM" insert -o dst.raw alpha2.gci >/dev/null
 cp dst.raw before.raw
@@ -198,6 +202,30 @@ expect_rc 1 "$GCMEM" cp --all src.raw full.raw
 grep -q "nothing copied: not enough free blocks on 'full.raw' (the saves need 6; the card has 3)" err.txt || fail "cp --all: no space"
 same_file full.raw before.raw || fail "cp --all: partly copied"
 pass "cp --all"
+
+# insert with several files
+"$GCMEM" format --size 59 many.raw >/dev/null
+"$GCMEM" insert many.raw alpha.gci beta.gci pics.gci > out.txt || fail "insert, several files"
+grep -q "^Imported 3 saves to 'many.raw'$" out.txt || fail "insert, several files: summary"
+"$GCMEM" ls many.raw > ls.txt
+grep -q "^   0 .* alpha " ls.txt && grep -q "^   2 .* pics" ls.txt || fail "insert, several files: slots"
+cp many.raw before.raw
+expect_rc 1 "$GCMEM" insert many.raw alpha2.gci beta2.gci
+expect_rc 1 "$GCMEM" insert -o many.raw alpha2.gci missing.gci src.raw
+grep -q "missing.gci" err.txt && grep -q "src.raw" err.txt || fail "insert, several files: bad files not all listed"
+expect_rc 1 "$GCMEM" insert -o many.raw alpha.gci alpha2.gci
+grep -q "'alpha.gci' and 'alpha2.gci' are the same save" err.txt || fail "insert: same save twice"
+expect_rc 1 "$GCMEM" insert full.raw alpha.gci beta.gci
+grep -q "nothing imported: not enough free blocks" err.txt || fail "insert, several files: no space"
+expect_rc 2 "$GCMEM" insert -s 3 many.raw alpha.gci beta.gci
+same_file many.raw before.raw || fail "insert, several files: refused, but the card changed"
+printf 'n\ny\n' | "$GCMEM" insert many.raw alpha2.gci beta2.gci pics.gci > out.txt 2>/dev/null || fail "insert, several files: answers"
+grep -q "^Imported 1 save to 'many.raw'; 1 already there with the same contents; 1 not replaced$" out.txt || fail "insert, several files: answers"
+# Quoted, so that gcmem expands the pattern, as it must on Windows.
+mkdir globs; cp alpha.gci beta.gci globs/
+"$GCMEM" format --size 59 glob.raw >/dev/null
+"$GCMEM" insert glob.raw 'globs/*.gci' | grep -q "^Imported 2 saves" || fail "insert: pattern not expanded"
+pass "insert, several files"
 
 # A damaged card can be read but not modified.
 printf '\x00' | dd of=card.raw bs=1 seek=100 conv=notrunc 2>/dev/null

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -148,59 +149,92 @@ func copyOne(ctx context.Context, from, to *gcmem.Card, slot, toSlot int, toPath
 	if err != nil {
 		return fmt.Errorf("could not read slot %d: %w", slot, err)
 	}
-	name := g.Entry.Filename(from.ShiftJIS())
-	if have := to.Find(&g.Entry); have >= 0 && (toSlot < 0 || toSlot == have) && sameAt(to, have, g) {
-		fmt.Fprintf(stdout, "'%s' is already in slot %d of '%s', with the same contents\n", name, have, toPath)
+	return putOne(ctx, to, toPath, g, toSlot, copying, overwrite)
+}
+
+// putOne adds one save to the card at path, in slot or wherever it belongs if
+// slot is -1, and writes the card. If the save is already there with the same
+// contents, it does nothing.
+func putOne(ctx context.Context, to *gcmem.Card, path string, g *gcmem.GCI, slot int, act action, overwrite bool) error {
+	name := g.Entry.Filename(to.ShiftJIS())
+	if have := to.Find(&g.Entry); have >= 0 && (slot < 0 || slot == have) && sameAt(to, have, g) {
+		fmt.Fprintf(stdout, "'%s' is already in slot %d of '%s', with the same contents\n", name, have, path)
 		return nil
 	}
-	used, replaced, resigned, err := putSave(ctx, to, g, toSlot, overwrite)
+	used, replaced, resigned, err := putSave(ctx, to, g, slot, overwrite)
 	if errors.Is(err, errCancelled) {
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("could not copy '%s' to '%s': %w", name, toPath, err)
+		return fmt.Errorf("could not %s '%s' to '%s': %w", act.verb, name, path, err)
 	}
-	if err := saveCard(to, toPath); err != nil {
+	if err := saveCard(to, path); err != nil {
 		return err
 	}
-	printCopied(name, used, replaced, g, resigned)
+	act.print(name, used, replaced, g, resigned)
 	return nil
 }
 
-func printCopied(name string, slot int, replaced string, g *gcmem.GCI, resigned bool) {
+// action is the wording for a command that adds saves to a card.
+type action struct{ verb, done, preposition string }
+
+var (
+	copying   = action{"copy", "copied", "to"}
+	importing = action{"import", "imported", "in"}
+)
+
+func (a action) print(name string, slot int, replaced string, g *gcmem.GCI, resigned bool) {
 	what := ""
 	if replaced != "" {
 		what = fmt.Sprintf(", replacing '%s'", replaced)
 	}
-	fmt.Fprintf(stdout, "Copied '%s' to slot %d (%s)%s\n", name, slot, plural(g.Entry.BlockCount(), "block"), what)
+	fmt.Fprintf(stdout, "%s '%s' %s slot %d (%s)%s\n", capitalize(a.done), name, a.preposition, slot,
+		plural(g.Entry.BlockCount(), "block"), what)
 	if resigned {
 		fmt.Fprintln(stdout, resignedNote)
 	}
 }
 
-// copyAll copies every save, or none if they don't all fit.
+func capitalize(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
 func copyAll(ctx context.Context, from, to *gcmem.Card, toPath string, overwrite bool) error {
 	saves, skipped, err := allSaves(from)
 	if err != nil {
 		return err
 	}
-	// Decide what to copy first, so that every question comes before any change.
-	// Saves that replace a larger one go first, to make room for the others.
-	var shrinking, rest []namedSave
-	need, same, kept := 0, 0, 0
+	var gcis []*gcmem.GCI
 	seen := map[string]bool{}
 	for _, s := range saves {
-		name := s.gci.Entry.Filename(from.ShiftJIS())
-		if id := s.gci.Entry.Identity(); seen[id] {
-			warnf("skipping slot %d '%s': the card holds this save twice", s.slot, name)
-			skipped++
-			continue
-		} else {
+		if id := s.gci.Entry.Identity(); !seen[id] {
 			seen[id] = true
+			gcis = append(gcis, s.gci)
+			continue
 		}
-		growth := s.gci.Entry.BlockCount()
-		if have := to.Find(&s.gci.Entry); have >= 0 {
-			if sameAt(to, have, s.gci) {
+		warnf("skipping slot %d '%s': the card holds this save twice", s.slot, s.gci.Entry.Filename(from.ShiftJIS()))
+		skipped++
+	}
+	if err := putAll(ctx, to, toPath, gcis, copying, overwrite); err != nil {
+		return err
+	}
+	if skipped > 0 {
+		return fmt.Errorf("%s skipped", plural(skipped, "save"))
+	}
+	return nil
+}
+
+// putAll adds saves, which must all be different, to the card at path and writes
+// it. It adds none of them if they don't all fit. Saves that the card already has
+// with the same contents are left alone, and it asks about each of the others
+// that it has, unless overwrite is set.
+func putAll(ctx context.Context, to *gcmem.Card, path string, saves []*gcmem.GCI, act action, overwrite bool) error {
+	// Decide what to add first, so that every question comes before any change.
+	// Saves that replace a larger one go first, to make room for the others.
+	var shrinking, rest []*gcmem.GCI
+	need, same, kept := 0, 0, 0
+	for _, g := range saves {
+		growth := g.Entry.BlockCount()
+		if have := to.Find(&g.Entry); have >= 0 {
+			if sameAt(to, have, g) {
 				same++
 				continue
 			}
@@ -209,7 +243,7 @@ func copyAll(ctx context.Context, from, to *gcmem.Card, toPath string, overwrite
 				return err
 			}
 			if !overwrite {
-				yes, err := ask(ctx, replaceQuestion(to, have, old, s.gci))
+				yes, err := ask(ctx, replaceQuestion(to, have, old, g))
 				if err != nil {
 					return err
 				}
@@ -222,9 +256,9 @@ func copyAll(ctx context.Context, from, to *gcmem.Card, toPath string, overwrite
 		}
 		need += growth
 		if growth <= 0 {
-			shrinking = append(shrinking, s)
+			shrinking = append(shrinking, g)
 		} else {
-			rest = append(rest, s)
+			rest = append(rest, g)
 		}
 	}
 	free, err := to.FreeBlocks()
@@ -232,27 +266,27 @@ func copyAll(ctx context.Context, from, to *gcmem.Card, toPath string, overwrite
 		return err
 	}
 	if need > free {
-		return fmt.Errorf("nothing copied: %w on '%s' (the saves need %d; the card has %d)", gcmem.ErrNoSpace, toPath, need, free)
+		return fmt.Errorf("nothing %s: %w on '%s' (the saves need %d; the card has %d)", act.done, gcmem.ErrNoSpace, path, need, free)
 	}
 
 	var report []func()
-	for _, s := range append(shrinking, rest...) {
-		name := s.gci.Entry.Filename(from.ShiftJIS())
-		used, replaced, resigned, err := putSave(ctx, to, s.gci, -1, true)
+	for _, g := range append(shrinking, rest...) {
+		name := g.Entry.Filename(to.ShiftJIS())
+		used, replaced, resigned, err := putSave(ctx, to, g, -1, true)
 		if err != nil {
-			return fmt.Errorf("nothing copied: could not copy '%s': %w", name, err)
+			return fmt.Errorf("nothing %s: could not %s '%s': %w", act.done, act.verb, name, err)
 		}
-		report = append(report, func() { printCopied(name, used, replaced, s.gci, resigned) })
+		report = append(report, func() { act.print(name, used, replaced, g, resigned) })
 	}
 	if len(report) > 0 {
-		if err := saveCard(to, toPath); err != nil {
+		if err := saveCard(to, path); err != nil {
 			return err
 		}
 	}
 	for _, print := range report {
 		print()
 	}
-	fmt.Fprintf(stdout, "Copied %s to '%s'", plural(len(report), "save"), toPath)
+	fmt.Fprintf(stdout, "%s %s to '%s'", capitalize(act.done), plural(len(report), "save"), path)
 	if same > 0 {
 		fmt.Fprintf(stdout, "; %d already there with the same contents", same)
 	}
@@ -260,8 +294,5 @@ func copyAll(ctx context.Context, from, to *gcmem.Card, toPath string, overwrite
 		fmt.Fprintf(stdout, "; %d not replaced", kept)
 	}
 	fmt.Fprintln(stdout)
-	if skipped > 0 {
-		return fmt.Errorf("%s skipped", plural(skipped, "save"))
-	}
 	return nil
 }

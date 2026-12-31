@@ -393,16 +393,21 @@ func newInsertCmd() *cobra.Command {
 	var slotStr string
 	var overwrite bool
 	cmd := &cobra.Command{
-		Use:   "insert CARD GCIFILE",
-		Short: "Import a GCI file",
-		Long: "Import a GCI file into a memory card image. The image is modified in place.\n\n" +
-			"The save goes to the first empty slot, or to slot N with -s N. If the card\n" +
-			"already has the same save (the same game, maker and file name), it is replaced\n" +
-			"where it is, and a card can't hold it twice. You are asked before any save is\n" +
-			"replaced, unless --overwrite is given.\n\n" +
+		Use:   "insert [-s N] [-o] CARD GCIFILE\n  gcmem insert [-o] CARD GCIFILE...",
+		Short: "Import GCI files",
+		Long: "Import one or more GCI files into a memory card image. The image is modified in\n" +
+			"place.\n\n" +
+			"Each save goes to the first empty slot. With one file, -s N picks slot N instead.\n" +
+			"If the card already has the same save (the same game, maker and file name), it is\n" +
+			"replaced where it is, since a card can't hold it twice. You are asked before any\n" +
+			"save is replaced, unless --overwrite is given. A save that is already on the card\n" +
+			"with the same contents is left alone.\n\n" +
+			"With several files, answering no keeps the card's save, and the rest are still\n" +
+			"imported. If any file can't be read, or the saves don't all fit, nothing is\n" +
+			"imported.\n\n" +
 			"F-Zero GX and Phantasy Star Online lock a save to its memory card. Those saves\n" +
 			"are re-signed for this card.",
-		Args: args(cobra.ExactArgs(2)),
+		Args: args(cobra.MinimumNArgs(2)),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			slot := -1
 			if cmd.Flags().Changed("slot") {
@@ -411,42 +416,66 @@ func newInsertCmd() *cobra.Command {
 					return err
 				}
 			}
+			paths := expandGlobs(a[1:])
+			if slot >= 0 && len(paths) > 1 {
+				return usagef("--slot can only be used with one GCI file")
+			}
 			c, err := loadCard(a[0])
 			if err != nil {
 				return err
 			}
 			if err := checkWritable(c); err != nil {
-				return fmt.Errorf("could not import '%s': %w", a[1], err)
+				return fmt.Errorf("could not import to '%s': %w", a[0], err)
 			}
-			g, err := loadGCI(a[1])
-			if err != nil {
-				return err
+			var gcis []*gcmem.GCI
+			var bad []error
+			from := map[string]string{} // which file each save is from
+			for _, path := range paths {
+				g, err := loadGCI(path)
+				if err != nil {
+					bad = append(bad, err)
+					continue
+				}
+				id := g.Entry.Identity()
+				if other, ok := from[id]; ok {
+					bad = append(bad, fmt.Errorf("'%s' and '%s' are the same save, and a card can hold only one of them", other, path))
+					continue
+				}
+				from[id] = path
+				gcis = append(gcis, g)
 			}
-			used, replaced, resigned, err := putSave(cmd.Context(), c, g, slot, overwrite)
-			if errors.Is(err, errCancelled) {
-				return err
+			if len(bad) > 0 {
+				if len(paths) > 1 {
+					return fmt.Errorf("nothing imported:\n%w", errors.Join(bad...))
+				}
+				return bad[0]
 			}
-			if err != nil {
-				return fmt.Errorf("could not import '%s': %w", a[1], err)
+			if len(gcis) == 1 {
+				return putOne(cmd.Context(), c, a[0], gcis[0], slot, importing, overwrite)
 			}
-			if err := saveCard(c, a[0]); err != nil {
-				return err
-			}
-			verb := "Imported"
-			if replaced != "" {
-				verb = fmt.Sprintf("Replaced '%s' with", replaced)
-			}
-			fmt.Fprintf(stdout, "%s '%s' in slot %d (%s)\n", verb, g.Entry.Filename(c.ShiftJIS()), used, plural(g.Entry.BlockCount(), "block"))
-			if resigned {
-				fmt.Fprintln(stdout, resignedNote)
-			}
-			return nil
+			return putAll(cmd.Context(), c, a[0], gcis, importing, overwrite)
 		},
 	}
 	f := cmd.Flags()
 	f.StringVarP(&slotStr, "slot", "s", "", "write to slot `N` (0-126)")
-	f.BoolVarP(&overwrite, "overwrite", "o", false, "replace a save without asking")
+	f.BoolVarP(&overwrite, "overwrite", "o", false, "replace saves without asking")
 	return cmd
+}
+
+// expandGlobs expands patterns such as *.gci, which Windows shells leave to the
+// program. The name of an existing file is never taken as a pattern.
+func expandGlobs(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if _, err := os.Lstat(p); err != nil {
+			if m, _ := filepath.Glob(p); len(m) > 0 {
+				out = append(out, m...)
+				continue
+			}
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func newDefragCmd() *cobra.Command {
