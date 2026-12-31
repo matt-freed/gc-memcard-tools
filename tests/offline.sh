@@ -10,6 +10,8 @@ cd "$WORK"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok - $*"; }
+# Compare with cksum, since some Windows environments lack cmp.
+same_file() { [ "$(cksum < "$1")" = "$(cksum < "$2")" ]; }
 # expect_rc N COMMAND...: the command must exit with status N
 expect_rc() {
 	local want=$1 rc=0; shift
@@ -58,13 +60,15 @@ grep -q "Slot 0 already holds 'alpha'" err.txt || fail "insert: no question"
 expect_rc 1 "$GCMEM" insert -s 9 card.raw alpha.gci
 grep -q "already has this save, in slot 0" err.txt || fail "insert: duplicate not refused"
 expect_rc 1 "$GCMEM" insert -s 9 -o card.raw alpha.gci
-cmp card.raw before.raw || fail "insert: refused, but the card changed"
+same_file card.raw before.raw || fail "insert: refused, but the card changed"
 echo y | "$GCMEM" insert card.raw alpha.gci >/dev/null 2>&1 || fail "insert: yes not accepted"
 "$GCMEM" insert -o card.raw alpha.gci >/dev/null || fail "insert -o failed"
 pass "insert, replacing"
 
 "$GCMEM" extract card.raw 0 >/dev/null
-cmp <(tail -c +65 01-GTSE-alpha.gci) <(tail -c +65 alpha.gci) || fail "extract: data differs"
+tail -c +65 01-GTSE-alpha.gci > got.bin
+tail -c +65 alpha.gci > want.bin
+same_file got.bin want.bin || fail "extract: data differs"
 expect_rc 1 "$GCMEM" extract card.raw 0
 "$GCMEM" extract -o card.raw 0 >/dev/null || fail "extract -o failed"
 "$GCMEM" extract card.raw 4 named.gci >/dev/null && [ -f named.gci ] || fail "extract to a named file"
@@ -89,13 +93,13 @@ pass rm
 
 cp card.raw before.raw
 "$GCMEM" defrag card.raw >/dev/null
-cmp card.raw.bak before.raw || fail "defrag: backup differs"
+same_file card.raw.bak before.raw || fail "defrag: backup differs"
 "$GCMEM" ls -v card.raw > ls.txt
 grep -q "Card blocks:  5-6$" ls.txt || fail "defrag: not packed"
 "$GCMEM" defrag card.raw | grep -q "already defragmented" || fail "defrag: not stable"
 cp before.raw card2.raw; touch card2.raw.bak
 expect_rc 1 "$GCMEM" defrag card2.raw
-cmp card2.raw before.raw || fail "defrag: changed the card without a backup"
+same_file card2.raw before.raw || fail "defrag: changed the card without a backup"
 pass defrag
 
 "$GCMEM" inspect raw card.raw > inspect.txt

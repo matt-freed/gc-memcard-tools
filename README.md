@@ -64,6 +64,32 @@ gcmem inspect raw card.raw
 Not supported: GameShark `.gcs` and MaxDrive `.sav` files, repairing damaged cards, and
 exporting banners and icons.
 
+## Downloads
+
+Prebuilt binaries are on the [Releases page](https://github.com/matt-freed/gc-memcard-tools/releases).
+A new release is published automatically after every successful build of `main`.
+
+On macOS or Linux x86-64, install or update to the latest release with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/matt-freed/gc-memcard-tools/main/install.sh | sh
+```
+
+This installs to `~/.local/bin`; set `PREFIX` to change it.
+
+| File | Platform |
+|---|---|
+| `gcmem-macos-universal.tar.gz` | macOS (Apple Silicon and Intel) |
+| `gcmem-linux-x86_64.tar.gz` | Linux x86-64 |
+| `gcmem-windows-x86_64.zip` | Windows x64 |
+
+The macOS binary isn't signed by a registered Apple developer, so macOS blocks it if you
+download it in a browser. The install command avoids this. Otherwise, run
+`xattr -d com.apple.quarantine gcmem` to allow it.
+
+Versions are numbered `<major>.<minor>.<build>`: the first two come from the `VERSION` file,
+and the last is the CI run number.
+
 ## Building
 
 You need [Go](https://go.dev/dl/) (see `go.mod` for the version).

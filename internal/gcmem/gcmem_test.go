@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -536,7 +537,8 @@ func TestSaveFileKeepsModeAndReplaces(t *testing.T) {
 	if err != nil || !bytes.Equal(got.Data, c.Data) {
 		t.Error("read back differs", err)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm()&0o077 != 0 {
+	// Windows has no such permissions.
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		t.Errorf("mode became %v", fi.Mode())
 	}
 }

@@ -52,8 +52,15 @@ gofmt -l .                              # should print nothing
 
 ## Out of scope for now
 
-Left out of v1 on purpose: `repair`, serial editing, GCS/SAV import, banner and icon export,
-and CI releases. Ask before adding them.
+Left out of v1 on purpose: serial editing, GCS/SAV import, and banner and
+icon export. Ask before adding them.
+
+## Releases
+
+`.github/workflows/build.yml` tests on Linux, macOS and Windows. **Every push to `main` that
+passes publishes a release**; pull requests only test and package. `VERSION` holds
+`major.minor`, and CI appends the run number. `install.sh` downloads the packages by name
+(`gcmem-macos-universal.tar.gz`, `gcmem-linux-x86_64.tar.gz`), so change both together.
 
 ## Verified by hand
 
