@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# End-to-end test of the command line, on cards and saves it makes itself.
+# Usage: tests/offline.sh /absolute/path/to/gcmem
+set -euo pipefail
+
+GCMEM=${1:?usage: offline.sh /absolute/path/to/gcmem}
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+cd "$WORK"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "ok - $*"; }
+# expect_rc N COMMAND...: the command must exit with status N
+expect_rc() {
+	local want=$1 rc=0; shift
+	"$@" >out.txt 2>err.txt </dev/null || rc=$?
+	[ "$rc" = "$want" ] || fail "exit $rc, expected $want: $*"
+}
+
+# make_gci FILE NAME: a 2-block save of game GTSE, with comments at offset 0
+make_gci() {
+	{
+		printf 'GTSE01\xff\x00%s' "$2"
+		head -c $((32 - ${#2})) /dev/zero
+		printf '\x00\x00\x00\x01'          # modified
+		printf '\xff\xff\xff\xff'          # no image
+		printf '\x00\x00\x00\x00\x04\x00'  # icons, permissions, copies
+		printf '\x00\x05\x00\x02\xff\xff'  # first block, block count, unused
+		printf '\x00\x00\x00\x00'          # comments offset
+		printf 'Test Game'; head -c 23 /dev/zero
+		printf 'Save %s' "$2"; head -c $((27 - ${#2})) /dev/zero
+		head -c 16320 /dev/zero
+	} > "$1"
+}
+make_gci alpha.gci alpha
+make_gci beta.gci beta
+
+"$GCMEM" format --size 59 card.raw >/dev/null
+[ "$(wc -c < card.raw | tr -d ' ')" = 524288 ] || fail "format: wrong size"
+expect_rc 1 "$GCMEM" format card.raw
+expect_rc 2 "$GCMEM" format --size 60 x.raw
+"$GCMEM" ls card.raw | grep -q "Blocks used: 0 / 59 (59 free)" || fail "format: card not empty"
+pass format
+
+"$GCMEM" insert card.raw alpha.gci >/dev/null
+"$GCMEM" insert -s 4 card.raw beta.gci >/dev/null
+"$GCMEM" ls card.raw > ls.txt
+grep -q "Blocks used: 4 / 59" ls.txt || fail "insert: wrong block count"
+grep -q "^   0  GTSE       2  alpha      Test Game$" ls.txt || fail "ls: alpha missing"
+grep -q "^   4  GTSE       2  beta       Test Game$" ls.txt || fail "ls: beta missing"
+"$GCMEM" ls -v card.raw | grep -q "Description:  Save beta" || fail "ls -v: no description"
+pass "insert, ls"
+
+# Replacing asks first; no answer means no.
+cp card.raw before.raw
+expect_rc 1 "$GCMEM" insert card.raw alpha.gci
+grep -q "Slot 0 already holds 'alpha'" err.txt || fail "insert: no question"
+expect_rc 1 "$GCMEM" insert -s 9 card.raw alpha.gci
+grep -q "already has this save, in slot 0" err.txt || fail "insert: duplicate not refused"
+expect_rc 1 "$GCMEM" insert -s 9 -o card.raw alpha.gci
+cmp card.raw before.raw || fail "insert: refused, but the card changed"
+echo y | "$GCMEM" insert card.raw alpha.gci >/dev/null 2>&1 || fail "insert: yes not accepted"
+"$GCMEM" insert -o card.raw alpha.gci >/dev/null || fail "insert -o failed"
+pass "insert, replacing"
+
+"$GCMEM" extract card.raw 0 >/dev/null
+cmp <(tail -c +65 01-GTSE-alpha.gci) <(tail -c +65 alpha.gci) || fail "extract: data differs"
+expect_rc 1 "$GCMEM" extract card.raw 0
+"$GCMEM" extract -o card.raw 0 >/dev/null || fail "extract -o failed"
+"$GCMEM" extract card.raw 4 named.gci >/dev/null && [ -f named.gci ] || fail "extract to a named file"
+"$GCMEM" extract --all card.raw all >/dev/null
+[ "$(ls all | wc -l | tr -d ' ')" = 2 ] || fail "extract --all: wrong number of files"
+rm all/01-GTSE-alpha.gci
+expect_rc 1 "$GCMEM" extract --all card.raw all
+[ ! -e all/01-GTSE-alpha.gci ] || fail "extract --all: wrote files after refusing"
+expect_rc 1 "$GCMEM" extract card.raw 7
+expect_rc 2 "$GCMEM" extract card.raw 127
+pass extract
+
+"$GCMEM" mv card.raw 0 4 | grep -q "Swapped" || fail "mv: no swap"
+"$GCMEM" mv card.raw 4 20 >/dev/null
+"$GCMEM" ls card.raw | grep -q "^  20  GTSE       2  alpha" || fail "mv: alpha not in slot 20"
+pass mv
+
+"$GCMEM" rm card.raw 0 >/dev/null
+"$GCMEM" ls card.raw | grep -q "Saves: 1 / 127" || fail "rm: save still there"
+expect_rc 1 "$GCMEM" rm card.raw 0
+pass rm
+
+cp card.raw before.raw
+"$GCMEM" defrag card.raw >/dev/null
+cmp card.raw.bak before.raw || fail "defrag: backup differs"
+"$GCMEM" ls -v card.raw > ls.txt
+grep -q "Card blocks:  5-6$" ls.txt || fail "defrag: not packed"
+"$GCMEM" defrag card.raw | grep -q "already defragmented" || fail "defrag: not stable"
+cp before.raw card2.raw; touch card2.raw.bak
+expect_rc 1 "$GCMEM" defrag card2.raw
+cmp card2.raw before.raw || fail "defrag: changed the card without a backup"
+pass defrag
+
+"$GCMEM" inspect raw card.raw > inspect.txt
+grep -q "^Health: OK$" inspect.txt || fail "inspect raw: health"
+grep -q "^0x00a000-0x00dfff  data     Blocks 5-6: slot 0 'alpha', parts 1-2 of 2$" inspect.txt || fail "inspect raw: layout"
+grep -qE "^ *[0-9a-f]{6}: " inspect.txt && fail "inspect raw: hex shown without -x"
+[ "$(wc -l < inspect.txt)" -lt 20 ] || fail "inspect raw: overview too long"
+"$GCMEM" inspect raw -x card.raw > inspect.txt
+grep -q "^00a000: " inspect.txt || fail "inspect raw -x: no save data"
+grep -q "^07ffe0: " inspect.txt || fail "inspect raw -x: dump doesn't reach the end"
+grep -q '^\*$' inspect.txt || fail "inspect raw -x: repeated rows not collapsed"
+"$GCMEM" inspect raw card.raw header > inspect.txt
+grep -q "size  *4 Mbit (59 blocks for saves)" inspect.txt || fail "inspect raw header"
+"$GCMEM" inspect raw card.raw dir > inspect.txt
+[ "$(grep -c "update counter" inspect.txt)" = 1 ] || fail "inspect raw dir: older copy decoded"
+"$GCMEM" inspect raw --all-copies card.raw dir > inspect.txt
+[ "$(grep -c "update counter" inspect.txt)" = 2 ] || fail "inspect raw --all-copies"
+"$GCMEM" inspect raw -s 0 card.raw > inspect.txt
+grep -q "entries of blocks 5-6" inspect.txt || fail "inspect raw -s"
+"$GCMEM" inspect gci alpha.gci > inspect.txt
+grep -q "block count  *2$" inspect.txt || fail "inspect gci"
+grep -q "Data (" inspect.txt && fail "inspect gci: data shown without -x"
+"$GCMEM" inspect gci -x alpha.gci > inspect.txt
+grep -q "^000000: 54 65 73 74" inspect.txt || fail "inspect gci -x"
+expect_rc 2 "$GCMEM" inspect raw -s 0 --all-copies card.raw
+expect_rc 2 "$GCMEM" inspect raw card.raw nonsense
+expect_rc 2 "$GCMEM" inspect
+expect_rc 1 "$GCMEM" inspect gci card.raw
+pass inspect
+
+# A damaged card can be read but not modified.
+printf '\x00' | dd of=card.raw bs=1 seek=100 conv=notrunc 2>/dev/null
+"$GCMEM" extract -o card.raw 0 >/dev/null 2>&1 || fail "damaged card: extract failed"
+expect_rc 1 "$GCMEM" rm card.raw 0
+grep -q "header's checksums are wrong" err.txt || fail "damaged card: no reason given"
+expect_rc 1 "$GCMEM" inspect raw card.raw
+grep -q "^Health: damaged" out.txt || fail "damaged card: inspect says it is healthy"
+expect_rc 1 "$GCMEM" ls alpha.gci
+expect_rc 2 "$GCMEM" nonsense
+pass "damaged card"
+
+echo "All tests passed."

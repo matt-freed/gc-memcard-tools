@@ -1,0 +1,61 @@
+# gcmem
+
+Go CLI for raw GameCube memory card images and GCI save files. The README covers usage;
+`memory-card-format.md` is the format spec.
+
+## Commands
+
+```sh
+go build -o gcmem ./cmd/gcmem
+go vet ./... && go test ./...
+bash tests/offline.sh "$PWD/gcmem"      # needs an ABSOLUTE path: the script cd's into a temp dir
+gofmt -l .                              # should print nothing
+```
+
+## Rules
+
+- **Tests make their own data** (`testGCI` in Go, `make_gci` in `offline.sh`). `test-files/`
+  holds real saves, is gitignored, and no test may depend on it. Work on copies of those files.
+- **No cgo.** The code should build for macOS, Linux and Windows.
+- **Command output goes to the `stdout` writer** (`cmd/gcmem/term.go`), never `fmt.Print*` or
+  `os.Stdout`. Warnings and prompts go to stderr.
+- **Exit codes:** 0 ok, 1 runtime error, 2 usage error. Return `usagef(...)`/`usageError` for
+  bad command lines and wrap cobra arg checks with `args(...)`; `errSilent` exits 1 without
+  printing.
+- **In `offline.sh`, write long output to a file before `grep -q`.** Piping it fails under
+  `pipefail`, because grep closes the pipe early.
+- When a command's behaviour changes, update its help text, the README and `offline.sh`.
+
+## Layout
+
+- `internal/gcmem`: the library, with no terminal I/O. `card.go` (loading, checksums, active
+  copies, `Check`), `edit.go` (insert, delete, move, defrag), `entry.go` (directory entries,
+  GCI files, text), `locked.go` (card-locked saves), `sections.go` (decoded view for `inspect`).
+- `cmd/gcmem`: cobra commands. `commands.go`, `inspect.go`, `term.go`, `main.go`.
+
+## Behaviour to preserve
+
+- **Two copies of the directory and BAT**, selected independently by signed update counter.
+  Edits change a copy of the active one and write it over the inactive one (`commit`), so the
+  previous state survives. `Defrag` rewrites both, because it moves the data. At counter
+  0x7FFF both restart from the bottom, because the console doesn't handle wraparound.
+- **Damage:** `Check` returns errors (the card can be read but every edit refuses) and
+  warnings (edits allowed). One bad directory or BAT copy is only a warning, as on the console.
+- **Identity** is game code + maker code + file name up to the first NUL. A card can't hold the
+  same save twice; `insert` replaces it in its slot after asking.
+- **Round trips are exact:** extracting an inserted save gives the same GCI except for the
+  first block number, bytes after the file name's NUL (zeroed) and card-locked saves
+  (re-signed). The copy counter is deliberately not increased, unlike in Dolphin.
+- **`format` matches Dolphin byte for byte** for the same format time
+  (`TestFormatMatchesDolphin`).
+- Only `defrag` makes a backup (`CARD.bak`); it never overwrites an existing one.
+
+## Out of scope for now
+
+Left out of v1 on purpose: `repair`, serial editing, GCS/SAV import, banner and icon export,
+and CI releases. Ask before adding them.
+
+## Not yet verified
+
+F-Zero GX and PSO re-signing has only been tested on made-up saves. Loading an edited card in
+Dolphin or on a console needs the user; ask them to check after changes to `edit.go`.

@@ -1,0 +1,85 @@
+# gcmem
+
+A command-line tool for GameCube memory card images. It lists, inspects, extracts,
+inserts, moves and deletes saves in raw card images (`.raw`), and reads and writes
+single saves as `.gci` files, the format that Dolphin and most other tools use.
+
+## Usage
+
+```
+gcmem ls [-v] CARD                               List saves
+gcmem inspect raw [-x] [-s N] CARD [SECTION]     Show a card's health and layout, or decode a section
+gcmem inspect gci [-x] GCIFILE                   Show what a GCI file holds
+gcmem extract [-o] CARD SLOT [OUTFILE]           Export a save to a GCI file
+gcmem extract --all [-o] CARD [DIR]              Export every save into a directory
+gcmem insert [-s N] [-o] CARD GCIFILE            Import a GCI file
+gcmem rm CARD SLOT                               Delete a save
+gcmem mv CARD FROM TO                            Move a save to another slot (swaps if TO is occupied)
+gcmem defrag CARD                                Pack saves together, cosmetic only (keeps CARD.bak)
+gcmem format [--size BLOCKS] [--sjis] [-o] OUTFILE   Create an empty card (default 251 blocks)
+```
+
+Run `gcmem COMMAND --help` for each command's details. Exit codes are 0 for success,
+1 for an error and 2 for a mistake in the command line.
+
+### Example
+
+```sh
+gcmem format card.raw
+gcmem insert card.raw 01-GMSE-super_mario_sunshine.gci
+gcmem ls -v card.raw
+gcmem extract --all card.raw saves/
+gcmem inspect raw card.raw
+```
+
+### Inspecting
+
+- `gcmem inspect raw CARD` shows whether the card is healthy and what each part of it holds.
+  It exits with status 1 if the card is damaged.
+- Add a section (`header`, `dir`, `bat` or `data`) to decode its fields, or `-s N` for
+  everything that belongs to the save in slot N.
+- `-x` adds the bytes. In hex dumps, `*` stands for rows that repeat the one above.
+- The card keeps two copies of the directory and block allocation table. The older one is
+  only summarized, unless you add `--all-copies`.
+
+## Good to know
+
+- **Edits happen in place.** `insert`, `rm`, `mv` and `defrag` change the card file.
+  Only `defrag` makes a backup, so keep your own copies of cards you care about.
+- **Slots** are the card's 127 directory entries, numbered 0–126.
+- **A card holds only one copy of a save.** Two saves are the same if their game code,
+  maker code and file name match, whatever their contents. `insert` asks before it replaces
+  a save. In scripts use `-o`, because an unanswered question counts as "no".
+- **A round trip preserves a save**, including its copy counter, which Dolphin increases on
+  import. Only the first block number in the header changes, since it depends on the card.
+- **Card-locked saves:** F-Zero GX and Phantasy Star Online tie a save to one memory card.
+  `insert` re-signs those saves for the new card, as Dolphin does.
+- **Damaged cards** can be listed, inspected and extracted from as far as possible, but not
+  modified. The exception is a card with one bad copy of its directory or block allocation
+  table: the other copy is used, as on the console.
+- **`defrag` erases free blocks**, and with them what is left of deleted saves. `CARD.bak`
+  keeps a copy.
+- **Save data is not checked.** Many games have their own checksums, which only the game knows.
+
+Not supported: GameShark `.gcs` and MaxDrive `.sav` files, repairing damaged cards, and
+exporting banners and icons.
+
+## Building
+
+You need [Go](https://go.dev/dl/) (see `go.mod` for the version).
+
+```sh
+go build ./cmd/gcmem                  # produces ./gcmem
+go test ./...                         # unit tests
+bash tests/offline.sh "$PWD/gcmem"    # end-to-end tests
+```
+
+## Layout
+
+- `cmd/gcmem/` is the command-line tool.
+- `internal/gcmem/` handles card images, their filesystem and GCI files.
+- `memory-card-format.md` describes the file formats.
+
+## License
+
+MIT (see `LICENSE`).
