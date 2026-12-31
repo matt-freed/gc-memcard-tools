@@ -83,51 +83,6 @@ func (e *Entry) Comments(data []byte, shiftJIS bool) (title, detail string) {
 		strings.TrimSpace(decodeText(untilNUL(c[32:]), shiftJIS))
 }
 
-// images returns the size of the save's pictures, which are stored together, and
-// describes them.
-func (e *Entry) images() (size int, desc string) {
-	var parts []string
-	switch e[7] & 3 {
-	case 1:
-		size += 96*32 + 512
-		parts = append(parts, "banner")
-	case 2:
-		size += 96 * 32 * 2
-		parts = append(parts, "banner")
-	}
-	formats, speeds := be16(e[:], 0x30), be16(e[:], 0x32)
-	icons, sharedPalette := 0, false
-	if formats&3 != 0 { // without a first frame there is no icon
-		for ; speeds&3 != 0; formats, speeds = formats>>2, speeds>>2 {
-			icons++
-			switch formats & 3 {
-			case 0: // takes up time in the animation, but has no picture
-				icons--
-			case 1:
-				size += 32 * 32
-				sharedPalette = true
-			case 2:
-				size += 32 * 32 * 2
-			case 3:
-				size += 32*32 + 512
-			}
-		}
-	}
-	if sharedPalette {
-		size += 512
-	}
-	switch {
-	case icons == 1:
-		parts = append(parts, "1 icon frame")
-	case icons > 1:
-		parts = append(parts, fmt.Sprintf("%d icon frames", icons))
-	}
-	if len(parts) == 0 {
-		return 0, "no pictures"
-	}
-	return size, fmt.Sprintf("%s (%d bytes)", strings.Join(parts, " and "), size)
-}
-
 // ExportName is the name that Dolphin gives the save's GCI file, such as
 // "01-GMSE-super_mario_sunshine.gci".
 func (e *Entry) ExportName(shiftJIS bool) string {

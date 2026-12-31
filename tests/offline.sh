@@ -130,6 +130,30 @@ expect_rc 2 "$GCMEM" inspect
 expect_rc 1 "$GCMEM" inspect gci card.raw
 pass inspect
 
+# A save with a banner and a two-frame icon (RGB5A3): image offset 64, 10240 bytes.
+{
+	head -c 7 alpha.gci; printf '\x06'     # RGB5A3 banner, icon plays back and forth
+	printf 'pics'; head -c 28 /dev/zero
+	printf '\x00\x00\x00\x01\x00\x00\x00\x40\x00\x0a\x00\x0f'
+	tail -c +53 alpha.gci
+} > pics.gci
+"$GCMEM" format --size 59 pics.raw >/dev/null
+"$GCMEM" insert pics.raw alpha.gci >/dev/null
+"$GCMEM" insert pics.raw pics.gci >/dev/null
+"$GCMEM" export-images pics.gci img >/dev/null
+[ "$(ls img | tr '\n' ' ')" = "01-GTSE-pics-banner.png 01-GTSE-pics-icon.gif " ] || fail "export-images: wrong files"
+expect_rc 1 "$GCMEM" export-images -f pics.raw 1 img
+[ "$(ls img | wc -l | tr -d ' ')" = 2 ] || fail "export-images: wrote files after refusing"
+"$GCMEM" export-images -f -o pics.raw 1 img >/dev/null || fail "export-images -o failed"
+[ "$(ls img | wc -l | tr -d ' ')" = 4 ] || fail "export-images --frames: wrong number of files"
+"$GCMEM" export-images --all pics.raw img2 > out.txt
+grep -q "'01-GTSE-alpha' has no pictures" out.txt || fail "export-images --all: says nothing about alpha"
+same_file img/01-GTSE-pics-icon.gif img2/01-GTSE-pics-icon.gif || fail "export-images: card and GCI differ"
+expect_rc 2 "$GCMEM" export-images pics.raw
+expect_rc 2 "$GCMEM" export-images pics.gci 1 img
+expect_rc 1 "$GCMEM" export-images --all pics.gci
+pass export-images
+
 # A damaged card can be read but not modified.
 printf '\x00' | dd of=card.raw bs=1 seek=100 conv=notrunc 2>/dev/null
 "$GCMEM" extract -o card.raw 0 >/dev/null 2>&1 || fail "damaged card: extract failed"

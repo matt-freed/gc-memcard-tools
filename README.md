@@ -12,6 +12,9 @@ gcmem inspect raw [-x] [-s N] CARD [SECTION]     Show a card's health and layout
 gcmem inspect gci [-x] GCIFILE                   Show what a GCI file holds
 gcmem extract [-o] CARD SLOT [OUTFILE]           Export a save to a GCI file
 gcmem extract --all [-o] CARD [DIR]              Export every save into a directory
+gcmem export-images [-f] [-o] CARD SLOT [DIR]    Export a save's banner and icon as pictures
+gcmem export-images [-f] [-o] GCIFILE [DIR]      The same, from a GCI file
+gcmem export-images --all [-f] [-o] CARD [DIR]   The same, for every save on a card
 gcmem insert [-s N] [-o] CARD GCIFILE            Import a GCI file
 gcmem rm CARD SLOT                               Delete a save
 gcmem mv CARD FROM TO                            Move a save to another slot (swaps if TO is occupied)
@@ -51,6 +54,19 @@ gcmem inspect raw card.raw
 - The card keeps two copies of the directory and block allocation table. The older one is
   only summarized, unless you add `--all-copies`.
 
+### Banners and icons
+
+`gcmem export-images` writes the pictures that the console shows for a save, named after its
+GCI file:
+
+- `NAME-banner.png`: the banner, 96×32 pixels.
+- `NAME-icon.png`: the icon, 32×32 pixels, if it is a still picture.
+- `NAME-icon.gif`: the icon, if it is animated, at the speed the console plays it.
+
+GIF can't hold everything that an icon can: partly transparent pixels become opaque or
+transparent, and each frame can have at most 255 colors. Add `--frames` to also get each frame
+exactly, as `NAME-icon-1.png` and so on. The banner and still icons are always exact.
+
 ## Good to know
 
 - **Edits happen in place.** `insert`, `rm`, `mv` and `defrag` change the card file.
@@ -70,8 +86,7 @@ gcmem inspect raw card.raw
   keeps a copy.
 - **Save data is not checked.** Many games have their own checksums, which only the game knows.
 
-Not supported: GameShark `.gcs` and MaxDrive `.sav` files, repairing damaged cards, and
-exporting banners and icons.
+Not supported: GameShark `.gcs` and MaxDrive `.sav` files, and repairing damaged cards.
 
 ## Downloads
 

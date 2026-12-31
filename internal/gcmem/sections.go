@@ -378,7 +378,7 @@ func entryFields(d []byte, off int, data []byte, gci, shiftJIS bool) []Field {
 		return s + ": " + what
 	}
 	title, detail := e.Comments(data, shiftJIS)
-	imageSize, images := e.images()
+	images := e.imageLayout()
 	first := fmt.Sprintf("block %d", e.FirstBlock())
 	if gci {
 		first += " (on the card it came from; ignored)"
@@ -390,7 +390,7 @@ func entryFields(d []byte, off int, data []byte, gci, shiftJIS bool) []Field {
 		field(d, off+7, 1, "banner flags", flags),
 		field(d, off+entryFilename, 32, "file name", e.Filename(shiftJIS)),
 		field(d, off+entryModified, 4, "modified", e.Modified().Format(time24)),
-		field(d, off+entryImage, 4, "image offset", offset(entryImage, imageSize, images)),
+		field(d, off+entryImage, 4, "image offset", offset(entryImage, images.size, images.String())),
 		field(d, off+0x30, 2, "icon formats", iconValues(be16(e[:], 0x30), []string{"-", "CI8 shared", "RGB5A3", "CI8"})),
 		field(d, off+0x32, 2, "icon speeds", iconValues(be16(e[:], 0x32), []string{"-", "4", "8", "12"})),
 		field(d, off+entryPerms, 1, "permissions", e.Permissions()),

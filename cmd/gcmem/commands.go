@@ -276,7 +276,7 @@ func newExtractCmd() *cobra.Command {
 					out = filepath.Join(out, name)
 				}
 			}
-			return writeGCIs([]export{{slot, out, g}}, overwrite)
+			return writeFiles([]outFile{gciFile(slot, out, g)}, overwrite)
 		},
 	}
 	f := cmd.Flags()
@@ -285,55 +285,63 @@ func newExtractCmd() *cobra.Command {
 	return cmd
 }
 
-type export struct {
-	slot int
-	file string
-	gci  *gcmem.GCI
+// outFile is a file to be written, and what to tell the user once it is.
+type outFile struct {
+	path string
+	data []byte
+	done string
 }
 
-// writeGCIs writes the files, or none of them if any exists and overwrite is
+// writeFiles writes the files, or none of them if any exists and overwrite is
 // not set.
-func writeGCIs(exports []export, overwrite bool) error {
+func writeFiles(files []outFile, overwrite bool) error {
 	flag := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if !overwrite {
 		flag = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 		var exists []string
-		for _, e := range exports {
-			if _, err := os.Lstat(e.file); err == nil {
-				exists = append(exists, e.file)
+		for _, f := range files {
+			if _, err := os.Lstat(f.path); err == nil {
+				exists = append(exists, f.path)
 			}
 		}
 		if len(exists) > 0 {
 			return fmt.Errorf("not replacing existing files (use --overwrite): '%s'", strings.Join(exists, "', '"))
 		}
 	}
-	for _, e := range exports {
-		f, err := os.OpenFile(e.file, flag, 0o644)
+	for _, file := range files {
+		f, err := os.OpenFile(file.path, flag, 0o644)
 		if err != nil {
 			return err
 		}
-		_, err = f.Write(e.gci.Bytes())
+		_, err = f.Write(file.data)
 		if err := errors.Join(err, f.Close()); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Exported slot %d to '%s'\n", e.slot, e.file)
+		fmt.Fprintln(stdout, file.done)
 	}
 	return nil
 }
 
-func extractAll(path, dir string, overwrite bool) error {
-	c, err := loadCard(path)
-	if err != nil {
-		return err
-	}
-	warnProblems(c)
+// gciFile is the file that a save is exported to.
+func gciFile(slot int, path string, g *gcmem.GCI) outFile {
+	return outFile{path, g.Bytes(), fmt.Sprintf("Exported slot %d to '%s'", slot, path)}
+}
+
+// namedSave is a save from a card, with the name for its GCI file.
+type namedSave struct {
+	slot int
+	name string
+	gci  *gcmem.GCI
+}
+
+// allSaves reads every save on a card, giving each a different file name. It
+// warns about damaged saves and leaves them out, returning how many there were.
+func allSaves(c *gcmem.Card) (out []namedSave, damaged int, err error) {
 	saves, err := c.Saves()
 	if err != nil {
-		return fmt.Errorf("could not list saves: %w", err)
+		return nil, 0, fmt.Errorf("could not list saves: %w", err)
 	}
-	var exports []export
 	taken := map[string]bool{}
-	damaged := 0
 	for _, s := range saves {
 		g, err := c.Export(s.Slot)
 		if err != nil {
@@ -347,17 +355,34 @@ func extractAll(path, dir string, overwrite bool) error {
 			name = fmt.Sprintf("%s-slot%d.gci", strings.TrimSuffix(name, ".gci"), s.Slot)
 		}
 		taken[strings.ToLower(name)] = true
-		exports = append(exports, export{s.Slot, filepath.Join(dir, name), g})
+		out = append(out, namedSave{s.Slot, name, g})
 	}
-	if len(exports) > 0 {
+	return out, damaged, nil
+}
+
+func extractAll(path, dir string, overwrite bool) error {
+	c, err := loadCard(path)
+	if err != nil {
+		return err
+	}
+	warnProblems(c)
+	saves, damaged, err := allSaves(c)
+	if err != nil {
+		return err
+	}
+	var files []outFile
+	for _, s := range saves {
+		files = append(files, gciFile(s.slot, filepath.Join(dir, s.name), s.gci))
+	}
+	if len(files) > 0 {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	if err := writeGCIs(exports, overwrite); err != nil {
+	if err := writeFiles(files, overwrite); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Exported %s to '%s'\n", plural(len(exports), "save"), dir)
+	fmt.Fprintf(stdout, "Exported %s to '%s'\n", plural(len(files), "save"), dir)
 	if damaged > 0 {
 		return fmt.Errorf("%s skipped", plural(damaged, "damaged save"))
 	}

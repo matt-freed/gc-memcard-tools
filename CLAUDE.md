@@ -30,8 +30,9 @@ gofmt -l .                              # should print nothing
 
 - `internal/gcmem`: the library, with no terminal I/O. `card.go` (loading, checksums, active
   copies, `Check`), `edit.go` (insert, delete, move, defrag), `entry.go` (directory entries,
-  GCI files, text), `locked.go` (card-locked saves), `sections.go` (decoded view for `inspect`).
-- `cmd/gcmem`: cobra commands. `commands.go`, `inspect.go`, `term.go`, `main.go`.
+  GCI files, text), `locked.go` (card-locked saves), `sections.go` (decoded view for `inspect`),
+  `images.go` (banner and icon decoding, GIF output).
+- `cmd/gcmem`: cobra commands. `commands.go`, `inspect.go`, `images.go`, `term.go`, `main.go`.
 
 ## Behaviour to preserve
 
@@ -52,8 +53,7 @@ gofmt -l .                              # should print nothing
 
 ## Out of scope for now
 
-Left out of v1 on purpose: serial editing, GCS/SAV import, and banner and
-icon export. Ask before adding them.
+Left out of v1 on purpose: serial editing and GCS/SAV import. Ask before adding them.
 
 ## Releases
 
