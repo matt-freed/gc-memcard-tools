@@ -239,4 +239,43 @@ expect_rc 1 "$GCMEM" ls alpha.gci
 expect_rc 2 "$GCMEM" nonsense
 pass "damaged card"
 
+# repair: card.raw has a wrong header checksum.
+"$GCMEM" ls card.raw > out.txt 2>/dev/null
+grep -q "run: gcmem repair card.raw" out.txt || fail "repair: ls doesn't suggest it"
+rm -f card.raw.bak; cp card.raw before.raw
+expect_rc 1 "$GCMEM" repair card.raw                   # no answer: nothing changes
+same_file card.raw before.raw || fail "repair: changed the card without an answer"
+[ ! -e card.raw.bak ] || fail "repair: made a backup without an answer"
+touch card.raw.bak
+expect_rc 1 "$GCMEM" repair -y card.raw
+grep -q "already exists" err.txt || fail "repair: existing backup"
+same_file card.raw before.raw || fail "repair: changed the card without a backup"
+rm card.raw.bak
+echo y | "$GCMEM" repair card.raw > out.txt 2>/dev/null || fail "repair failed"
+grep -q "header: checksums recalculated" out.txt || fail "repair: not reported"
+same_file card.raw.bak before.raw || fail "repair: backup differs"
+"$GCMEM" inspect raw card.raw > out.txt || fail "repair: still damaged"
+grep -q "^Health: OK$" out.txt || fail "repair: still damaged"
+"$GCMEM" repair card.raw | grep -q "needs no repair" || fail "repair: healthy card"
+
+# Put the older block table over the newer one: the last save's blocks are lost.
+"$GCMEM" format --size 59 lost.raw >/dev/null
+"$GCMEM" insert lost.raw alpha.gci >/dev/null
+cp lost.raw older.raw
+"$GCMEM" insert lost.raw beta.gci >/dev/null
+dd if=older.raw of=lost.raw bs=8192 skip=3 seek=3 count=2 conv=notrunc 2>/dev/null
+"$GCMEM" repair -y lost.raw > out.txt || fail "repair: lost save"
+grep -q "LOST" out.txt && grep -q "slot 1 'beta'" out.txt || fail "repair: lost save not listed"
+"$GCMEM" extract lost.raw 0 kept.gci >/dev/null
+tail -c +65 alpha.gci > want.bin; tail -c +65 kept.gci > got.bin
+same_file got.bin want.bin || fail "repair: the other save changed"
+
+# With no directory at all, nothing can be done.
+dd if=/dev/zero of=lost.raw bs=8192 seek=1 count=2 conv=notrunc 2>/dev/null
+cp lost.raw before.raw
+expect_rc 1 "$GCMEM" repair -y lost.raw
+same_file lost.raw before.raw || fail "repair: refused, but the card changed"
+expect_rc 2 "$GCMEM" repair
+pass repair
+
 echo "All tests passed."

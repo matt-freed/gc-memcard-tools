@@ -56,7 +56,7 @@ func (e *DamagedError) Error() string {
 	for _, p := range e.Problems {
 		s += "\n  " + p
 	}
-	return s
+	return s + "\n'gcmem repair' may be able to fix it"
 }
 
 // DuplicateError is returned when a card already holds a save in another

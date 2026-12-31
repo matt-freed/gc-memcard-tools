@@ -21,6 +21,7 @@ gcmem cp [-s N] [-o] FROM SLOT TO                Copy a save to another card
 gcmem cp --all [-o] FROM TO                      Copy every save to another card
 gcmem rm CARD SLOT                               Delete a save
 gcmem mv CARD FROM TO                            Move a save to another slot (swaps if TO is occupied)
+gcmem repair [-y] CARD                           Repair a damaged card (keeps CARD.bak)
 gcmem defrag CARD                                Pack saves together, cosmetic only (keeps CARD.bak)
 gcmem format [--size BLOCKS] [--sjis] [-o] OUTFILE   Create an empty card (default 251 blocks)
 ```
@@ -103,10 +104,50 @@ With `--all`, saves that are already on `TO` with the same contents are left alo
 be repeated. You are asked about each save that differs; answer no to keep the one on `TO`. If
 the saves don't all fit, nothing is copied.
 
+### Repairing a damaged card
+
+`gcmem ls` and `gcmem inspect raw` say so when a card has something to repair, for example after
+the console lost power while saving.
+
+```sh
+gcmem repair card.raw       # lists the repairs, then asks before changing anything
+gcmem repair -y card.raw    # doesn't ask
+```
+
+The original is kept as `CARD.bak`. If that file already exists, nothing is changed.
+
+A card keeps two copies of its directory (the list of saves) and of its block allocation table
+(which blocks each save uses). Most repairs rely on one copy making up for the other.
+
+| Problem | Repair | Can anything be lost? |
+|---|---|---|
+| Wrong header checksum | Recalculated; the card size is taken from the file size | No |
+| One damaged copy of the directory or block table | Rewritten from the other copy, plus what is still readable in the damaged one | The last change to the card, if the damaged copy was the newer one |
+| Both copies have wrong checksums, but the saves' blocks still check out | The checksums are recalculated | No, but a save's name or date may be wrong |
+| A save's blocks can't be followed | Looked up in the older copies, which may bring back the save's previous version | The newest version of that save |
+| The same, but the older copies don't help | The save is removed from the card | That save. It is listed as LOST before you are asked |
+| Blocks marked as used that belong to no save | Freed | Only a save that the directory doesn't list, which can't be recovered anyway |
+
+**What it can't do**
+
+- **Check the data inside saves.** The card has no checksums for it, so a repaired card can still
+  hold a corrupt save. If the report says to check a save, load it in its game.
+- **Repair these cards.** They are left unchanged, and `repair` says why:
+  - both copies of the directory are unreadable
+  - both copies of the block table are damaged and a save's blocks can't be followed
+  - two saves share blocks, since nothing says which one is right
+  - the file is incomplete or padded: its size doesn't match an intact header
+- **Bring back deleted saves.**
+- **Restore a damaged serial number.** It is part of the header, and card-locked saves (F-Zero GX
+  and Phantasy Star Online) depend on it. If it was damaged, those games may reject their saves.
+
+If a card can't be repaired, `gcmem extract --all` may still get some of its saves
+out, to put on a new card with `gcmem insert`.
+
 ## Good to know
 
-- **Edits happen in place.** `insert`, `cp`, `rm`, `mv` and `defrag` change the card file.
-  Only `defrag` makes a backup, so keep your own copies of cards you care about.
+- **Edits happen in place.** `insert`, `cp`, `rm`, `mv`, `defrag` and `repair` change the
+  card file. Only `defrag` and `repair` make a backup, so keep your own copies of cards you care about.
 - **Slots** are the card's 127 directory entries, numbered 0–126.
 - **A card holds only one copy of a save.** Two saves are the same if their game code,
   maker code and file name match, whatever their contents. `insert` and `cp` ask before
@@ -116,13 +157,13 @@ the saves don't all fit, nothing is copied.
 - **Card-locked saves:** F-Zero GX and Phantasy Star Online tie a save to one memory card.
   `insert` and `cp` re-sign those saves for the new card, as Dolphin does.
 - **Damaged cards** can be listed, inspected and extracted from as far as possible, but not
-  modified. The exception is a card with one bad copy of its directory or block allocation
+  modified until you [repair](#repairing-a-damaged-card) them. The exception is a card with one bad copy of its directory or block allocation
   table: the other copy is used, as on the console.
 - **`defrag` erases free blocks**, and with them what is left of deleted saves. `CARD.bak`
   keeps a copy.
 - **Save data is not checked.** Many games have their own checksums, which only the game knows.
 
-Not supported: GameShark `.gcs` and MaxDrive `.sav` files, and repairing damaged cards.
+Not supported: GameShark `.gcs` and MaxDrive `.sav` files.
 
 ## Downloads
 

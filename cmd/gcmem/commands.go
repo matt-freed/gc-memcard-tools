@@ -99,6 +99,7 @@ func newLsCmd() *cobra.Command {
 			warnProblems(c)
 			saves, err := c.Saves()
 			if err != nil {
+				suggestRepair(c, a[0])
 				return fmt.Errorf("could not list saves: %w", err)
 			}
 			fmt.Fprintf(stdout, "Card: %s\n", a[0])
@@ -106,6 +107,7 @@ func newLsCmd() *cobra.Command {
 				fmt.Fprintf(stdout, "Blocks used: %d / %d (%d free)\n", c.UserBlocks()-free, c.UserBlocks(), free)
 			}
 			fmt.Fprintf(stdout, "Saves: %d / %d\n", len(saves), gcmem.NumSlots)
+			defer suggestRepair(c, a[0])
 			if len(saves) == 0 {
 				return nil
 			}

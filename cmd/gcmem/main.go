@@ -78,6 +78,7 @@ func newRootCmd() *cobra.Command {
 		newCpCmd(),
 		newRmCmd(),
 		newMvCmd(),
+		newRepairCmd(),
 		newDefragCmd(),
 		newFormatCmd(),
 	)

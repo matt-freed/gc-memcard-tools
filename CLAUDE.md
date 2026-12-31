@@ -31,8 +31,8 @@ gofmt -l .                              # should print nothing
 - `internal/gcmem`: the library, with no terminal I/O. `card.go` (loading, checksums, active
   copies, `Check`), `edit.go` (insert, delete, move, defrag), `entry.go` (directory entries,
   GCI files, text), `locked.go` (card-locked saves), `sections.go` (decoded view for `inspect`),
-  `images.go` (banner and icon decoding, GIF output).
-- `cmd/gcmem`: cobra commands. `commands.go`, `copy.go`, `inspect.go`, `images.go`, `term.go`, `main.go`.
+  `images.go` (banner and icon decoding, GIF output), `repair.go` (recovering damaged cards).
+- `cmd/gcmem`: cobra commands. `commands.go`, `copy.go`, `inspect.go`, `images.go`, `repair.go`, `term.go`, `main.go`.
 
 ## Behaviour to preserve
 
@@ -49,7 +49,11 @@ gofmt -l .                              # should print nothing
   (re-signed). The copy counter is deliberately not increased, unlike in Dolphin.
 - **`format` matches Dolphin byte for byte** for the same format time
   (`TestFormatMatchesDolphin`).
-- Only `defrag` makes a backup (`CARD.bak`); it never overwrites an existing one.
+- Only `defrag` and `repair` make a backup (`CARD.bak`); they never overwrite an existing one.
+- **`Repair` never loses a save silently.** It refuses and changes nothing, or leaves a card that
+  passes `Check` and reports every save that is gone or may be wrong
+  (`TestRepairRandomDamage`). A damaged copy that is newer is still used where it makes sense,
+  because the older one can lead to a save's previous blocks.
 
 ## Out of scope for now
 

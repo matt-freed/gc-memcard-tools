@@ -97,6 +97,7 @@ func newInspectRawCmd() *cobra.Command {
 
 			if overview {
 				printOverview(c, a[0], sections)
+				suggestRepair(c, a[0])
 			} else {
 				warnProblems(c)
 			}
