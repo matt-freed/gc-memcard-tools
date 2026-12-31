@@ -55,7 +55,18 @@ gofmt -l .                              # should print nothing
 Left out of v1 on purpose: `repair`, serial editing, GCS/SAV import, banner and icon export,
 and CI releases. Ask before adding them.
 
-## Not yet verified
+## Verified by hand
 
-F-Zero GX and PSO re-signing has only been tested on made-up saves. Loading an edited card in
-Dolphin or on a console needs the user; ask them to check after changes to `edit.go`.
+- **Against Dolphin's memory card manager:** `insert` and `rm` gave the same bytes, apart from
+  the copy counter and the directory checksums that cover it. This included reusing freed
+  blocks, wrapping around at the end of the card and splitting a save.
+- **On a real console,** through a MemCard PRO: a 59-block card made with `format`, `insert`,
+  `rm` and `defrag` was accepted, and Super Mario Sunshine loaded its save and saved again.
+  It did so again after `mv` had moved its save to slot 126 and swapped the other two.
+
+Not verified:
+
+- F-Zero GX and PSO re-signing on real saves
+- Shift JIS cards on a console
+
+These need the user; ask them to check a card again after changes to `edit.go`.
