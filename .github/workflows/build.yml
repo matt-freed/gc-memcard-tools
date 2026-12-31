@@ -18,7 +18,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: |
           base=$(grep -oE '^[0-9]+\.[0-9]+$' VERSION)
@@ -42,8 +42,8 @@ jobs:
     env:
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Check formatting
@@ -66,8 +66,8 @@ jobs:
       CGO_ENABLED: "0"
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build
@@ -92,7 +92,7 @@ jobs:
           tar -C pkg -czf dist/gcmem-linux-x86_64.tar.gz gcmem-linux-x86_64
           (cd pkg && zip -r ../dist/gcmem-windows-x86_64.zip gcmem-windows-x86_64)
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: dist/*
@@ -112,7 +112,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: v${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
