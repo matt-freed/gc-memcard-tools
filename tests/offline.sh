@@ -160,6 +160,21 @@ expect_rc 2 "$GCMEM" export-images pics.gci 1 img
 expect_rc 1 "$GCMEM" export-images --all pics.gci
 pass export-images
 
+# The pictures in pics.gci are all transparent, so make the first pixel white.
+{ head -c 128 pics.gci; printf '\xff\xff'; tail -c +131 pics.gci; } > white.gci
+"$GCMEM" insert -o pics.raw white.gci >/dev/null
+"$GCMEM" show-images white.gci > show.txt || fail "show-images: GCI file"
+grep -q "^Test Game$" show.txt || fail "show-images: no title"
+grep -q "▀" show.txt || fail "show-images: no picture"
+"$GCMEM" show-images pics.raw 1 > show2.txt || fail "show-images: card"
+same_file show.txt show2.txt || fail "show-images: card and GCI differ"
+"$GCMEM" show-images alpha.gci > out.txt
+grep -q "no pictures" out.txt || fail "show-images: says nothing about missing pictures"
+expect_rc 1 "$GCMEM" show-images pics.raw 5
+expect_rc 2 "$GCMEM" show-images pics.raw
+expect_rc 2 "$GCMEM" show-images pics.gci 1
+pass show-images
+
 # cp: src holds alpha, beta and pics; dst is larger and has its own beta.
 "$GCMEM" format --size 59 src.raw >/dev/null
 "$GCMEM" format --size 123 dst.raw >/dev/null
