@@ -202,6 +202,18 @@ func rgb5a3(v int) color.NRGBA {
 	return color.NRGBA{scale(8, 4), scale(4, 4), scale(0, 4), scale(12, 3)}
 }
 
+// Playback returns the icon's frames in the order that they play before
+// starting over, with those that play backward too.
+func (m *Images) Playback() []IconFrame {
+	order := slices.Clone(m.Icon)
+	if m.PingPong {
+		for i := len(m.Icon) - 2; i > 0; i-- {
+			order = append(order, m.Icon[i])
+		}
+	}
+	return order
+}
+
 // WriteIconGIF writes the icon as an animation that repeats forever. GIF has no
 // partial transparency, so each pixel becomes either opaque or transparent, and
 // a frame with more than 255 colors is reduced to that many.
@@ -209,14 +221,8 @@ func (m *Images) WriteIconGIF(w io.Writer) error {
 	if len(m.Icon) == 0 {
 		return errors.New("the save has no icon")
 	}
-	order := slices.Clone(m.Icon)
-	if m.PingPong {
-		for i := len(m.Icon) - 2; i > 0; i-- {
-			order = append(order, m.Icon[i])
-		}
-	}
 	g := &gif.GIF{Config: image.Config{Width: iconSize, Height: iconSize}}
-	for _, f := range order {
+	for _, f := range m.Playback() {
 		g.Image = append(g.Image, toPaletted(f.Image))
 		g.Delay = append(g.Delay, (f.Ticks*100+30)/60) // in 1/100 s
 		g.Disposal = append(g.Disposal, gif.DisposalBackground)

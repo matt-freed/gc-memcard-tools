@@ -63,8 +63,8 @@ func TestPrintPictures(t *testing.T) {
 		want  []int // the width of each row of pictures
 	}{
 		{0, []int{96, 32, 32, 32}},
-		{198, []int{198}},
-		{197, []int{96, 100}},
+		{198, []int{96, 100}},
+		{100, []int{96, 100}},
 		{99, []int{96, 66, 32}},
 		{96, []int{96, 66, 32}},
 		{90, []int{90, 66, 32}},

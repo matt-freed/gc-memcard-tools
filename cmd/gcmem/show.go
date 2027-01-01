@@ -16,15 +16,18 @@ import (
 )
 
 func newShowImagesCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "show-images CARD SLOT\n  gcmem show-images GCIFILE",
+	var play bool
+	cmd := &cobra.Command{
+		Use:   "show-images [-a] CARD SLOT\n  gcmem show-images [-a] GCIFILE",
 		Short: "Show a save's banner and icon in the terminal",
 		Long: "Show the title, description, banner and icon of a save in the terminal, from SLOT\n" +
 			"of a memory card image or from a GCI file. An animated icon is shown as a still\n" +
 			"picture of each frame, without repeats.\n\n" +
+			"With --animate, play an animated icon at the console's speed until a key is\n" +
+			"pressed. If the output isn't a terminal, its frames are shown as usual.\n\n" +
 			"This needs a terminal with 24-bit color. The banner is 96 columns wide and each\n" +
-			"icon frame 32; they go side by side if there is room, and a picture that is wider\n" +
-			"than the terminal is cut off, with a warning.\n\n" +
+			"icon frame below it 32. A picture that is wider than the terminal is cut off, with\n" +
+			"a warning.\n\n" +
 			"Pixels that are more than half transparent are not drawn, and other pixels are\n" +
 			"drawn as opaque. Use export-images for exact pictures.",
 		Args: args(cobra.RangeArgs(1, 2)),
@@ -49,14 +52,19 @@ func newShowImagesCmd() *cobra.Command {
 				fmt.Fprintln(stdout, "(no pictures)")
 				return nil
 			}
-			width := 0 // unknown
-			if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil {
-				width = w
+			width, height, err := term.GetSize(int(os.Stdout.Fd()))
+			if err != nil {
+				width, height = 0, 0 // not a terminal
+			}
+			if play && canAnimate(m, height) {
+				return animate(cmd.Context(), m, width)
 			}
 			printPictures(m, width)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&play, "animate", "a", false, "play an animated icon until a key is pressed")
+	return cmd
 }
 
 // loadSave reads the save that the arguments CARD SLOT or GCIFILE stand for,
@@ -94,40 +102,27 @@ func loadSave(a []string) (g *gcmem.GCI, shiftJIS bool, err error) {
 	return g, c.ShiftJIS(), nil
 }
 
-// printPictures prints the banner and the icon's frames for a terminal that is
-// width columns wide, or 0 if that isn't known. They go on one row if they fit;
-// otherwise the banner gets its own, and the frames fill as many as they need.
-// Pictures that are wider than the terminal lose their right side.
+// printPictures prints the banner, and below it the icon's frames, for a
+// terminal that is width columns wide, or 0 if that isn't known. The frames fill
+// as many rows as they need. Pictures that are wider than the terminal lose
+// their right side.
 func printPictures(m *gcmem.Images, width int) {
-	var banner, icon []*image.NRGBA
+	var banner []*image.NRGBA
 	if m.Banner != nil {
 		banner = append(banner, m.Banner)
-	}
-	for _, f := range m.Icon {
-		// Frames can repeat, to show a picture for longer.
-		same := func(img *image.NRGBA) bool { return bytes.Equal(img.Pix, f.Image.Pix) }
-		if !slices.ContainsFunc(icon, same) {
-			icon = append(icon, f.Image)
-		}
-	}
-	if all := slices.Concat(banner, icon); rowWidth(all) <= width {
-		printRow(all)
-		return
 	}
 	for _, p := range []struct {
 		what string
 		pics []*image.NRGBA
-	}{{"banner", banner}, {"icon", icon}} {
+	}{{"banner", banner}, {"icon", distinctFrames(m)}} {
 		if len(p.pics) == 0 {
 			continue
 		}
-		w := rowWidth(p.pics[:1])
+		w := p.pics[0].Bounds().Dx()
 		if width > 0 && w > width {
 			warnf("the %s is cut off: it needs %d columns, and the terminal has %d", p.what, w, width)
 			for i, img := range p.pics {
-				r := img.Bounds()
-				r.Max.X = r.Min.X + width
-				p.pics[i] = img.SubImage(r).(*image.NRGBA)
+				p.pics[i] = cropWidth(img, width)
 			}
 		}
 		perRow := max(1, (width+pictureGap)/(w+pictureGap))
@@ -137,15 +132,27 @@ func printPictures(m *gcmem.Images, width int) {
 	}
 }
 
-const pictureGap = 2 // columns between pictures on a row
-
-func rowWidth(pics []*image.NRGBA) int {
-	w := -pictureGap
-	for _, img := range pics {
-		w += pictureGap + img.Bounds().Dx()
+// distinctFrames returns the icon's pictures in order. Frames can repeat, to
+// show a picture for longer; each picture is returned once.
+func distinctFrames(m *gcmem.Images) []*image.NRGBA {
+	var out []*image.NRGBA
+	for _, f := range m.Icon {
+		same := func(img *image.NRGBA) bool { return bytes.Equal(img.Pix, f.Image.Pix) }
+		if !slices.ContainsFunc(out, same) {
+			out = append(out, f.Image)
+		}
 	}
-	return w
+	return out
 }
+
+// cropWidth cuts off the right side of img if it is wider than width.
+func cropWidth(img *image.NRGBA, width int) *image.NRGBA {
+	r := img.Bounds()
+	r.Max.X = min(r.Max.X, r.Min.X+width)
+	return img.SubImage(r).(*image.NRGBA)
+}
+
+const pictureGap = 2 // columns between pictures on a row
 
 // printRow prints a blank line, then pictures of the same height side by side.
 func printRow(pics []*image.NRGBA) {

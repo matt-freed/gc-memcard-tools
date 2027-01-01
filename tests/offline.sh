@@ -173,6 +173,8 @@ grep -q "no pictures" out.txt || fail "show-images: says nothing about missing p
 expect_rc 1 "$GCMEM" show-images pics.raw 5
 expect_rc 2 "$GCMEM" show-images pics.raw
 expect_rc 2 "$GCMEM" show-images pics.gci 1
+"$GCMEM" show-images --animate white.gci > anim.txt </dev/null || fail "show-images --animate"
+same_file show.txt anim.txt || fail "show-images --animate: not stills when piped"
 pass show-images
 
 # cp: src holds alpha, beta and pics; dst is larger and has its own beta.

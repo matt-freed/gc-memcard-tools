@@ -10,8 +10,8 @@ single saves as `.gci` files, the format that Dolphin and most other tools use.
 gcmem ls [-v] CARD                               List saves
 gcmem inspect raw [-x] [-s N] CARD [SECTION]     Show a card's health and layout, or decode a section
 gcmem inspect gci [-x] GCIFILE                   Show what a GCI file holds
-gcmem show-images CARD SLOT                      Show a save's banner and icon in the terminal
-gcmem show-images GCIFILE                        The same, from a GCI file
+gcmem show-images [-a] CARD SLOT                 Show a save's banner and icon in the terminal
+gcmem show-images [-a] GCIFILE                   The same, from a GCI file
 gcmem extract [-o] CARD SLOT [OUTFILE]           Export a save to a GCI file
 gcmem extract --all [-o] CARD [DIR]              Export every save into a directory
 gcmem export-images [-f] [-o] CARD SLOT [DIR]    Export a save's banner and icon as pictures
@@ -63,10 +63,10 @@ gcmem inspect raw card.raw
 ### Banners and icons
 
 `gcmem show-images` draws a save's banner and icon right in the terminal, under its title and
-description. It needs a terminal with 24-bit color, at least 96 columns wide for the
-whole banner; in a narrower one the banner is cut off, with a warning. If there is room, the
-icon goes beside it. An animated icon is shown as a still picture of each frame, without
-repeats.
+description. It needs a terminal with 24-bit color, at least 96 columns wide for the whole
+banner; in a narrower one the banner is cut off, with a warning. An animated icon is shown as
+a still picture of each frame, without repeats; add `--animate` to play it instead, until you
+press a key.
 
 `gcmem export-images` writes the pictures that the console shows for a save, named after its
 GCI file:
